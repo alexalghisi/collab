@@ -224,4 +224,44 @@ describe('executeInCloud', () => {
     await expect(executeInCloud(request, fetchImpl, noWait)).rejects.toThrow(/in time/);
     expect(calls).toBe(3);
   });
+
+  it('runs again when the sandbox could not start the program', async () => {
+    const fault = (): Response =>
+      new Response(
+        JSON.stringify({
+          status: '128',
+          program_error: 'Error: OCI runtime error: crun: clone: Resource temporarily unavailable',
+        }),
+      );
+    const fetchImpl = sequence([fault, fault, ok]);
+
+    const { result, stdout, compileError } = await executeInCloud(request, fetchImpl, noWait);
+
+    expect(fetchImpl.compilers).toEqual(['gcc-13.2.0', 'gcc-13.2.0', 'gcc-head']);
+    expect(result.exitCode).toBe(0);
+    expect(stdout).toBe('ok\n');
+    expect(compileError).toBeNull();
+  });
+
+  it('never calls a sandbox fault a compile error', async () => {
+    const fault = (): Response =>
+      new Response(
+        JSON.stringify({
+          status: '128',
+          compiler_error: 'Error: OCI runtime error: crun: clone: Resource temporarily unavailable',
+        }),
+      );
+
+    await expect(executeInCloud(request, sequence([fault]), noWait)).rejects.toThrow(
+      /sandbox is busy/,
+    );
+  });
+
+  it('keeps a real program that only mentions a container on stderr', async () => {
+    const fetchImpl = stub({ status: '0', program_output: 'done\n', program_error: 'crun: note' });
+
+    const { stdout } = await executeInCloud(request, fetchImpl, noWait);
+
+    expect(stdout).toBe('done\n');
+  });
 });

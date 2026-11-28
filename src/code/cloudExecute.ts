@@ -70,6 +70,20 @@ function reachError(cause: unknown): RetryableError {
   return new RetryableError(`the cloud sandbox could not be reached: ${reason}`, timedOut, cause);
 }
 
+const SANDBOX_FAULT = /OCI runtime|\bcrun:|\brunc:|clone: Resource temporarily unavailable/i;
+
+function sandboxFault(payload: CloudResponse): boolean {
+  if (payload.program_output) {
+    return false;
+  }
+  return [
+    payload.program_error,
+    payload.program_message,
+    payload.compiler_error,
+    payload.compiler_output,
+  ].some((text) => typeof text === 'string' && SANDBOX_FAULT.test(text));
+}
+
 async function compileOnce(
   request: ExecutionRequest,
   compiler: string,
@@ -117,7 +131,14 @@ async function compileOnce(
       false,
     );
   }
-  return payload as CloudResponse;
+  const answer = payload as CloudResponse;
+  if (sandboxFault(answer)) {
+    throw new RetryableError(
+      'the cloud sandbox is busy (it could not start your program). Press Run again.',
+      false,
+    );
+  }
+  return answer;
 }
 
 /**
