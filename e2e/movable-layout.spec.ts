@@ -1,6 +1,19 @@
-import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
+import {
+  expect,
+  test,
+  type Browser,
+  type BrowserContext,
+  type Locator,
+  type Page,
+} from '@playwright/test';
 
 const SIGNALING = 'http://localhost:4000';
+
+const opened: BrowserContext[] = [];
+
+test.afterEach(async () => {
+  await Promise.all(opened.splice(0).map((context) => context.close()));
+});
 
 async function signedIn(browser: Browser, name: string): Promise<Page> {
   const response = await fetch(`${SIGNALING}/auth/register`, {
@@ -14,6 +27,7 @@ async function signedIn(browser: Browser, name: string): Promise<Page> {
   });
   const { token } = (await response.json()) as { token: string };
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  opened.push(context);
   await context.addInitScript((value) => {
     localStorage.setItem('collab.auth.token', value);
     navigator.mediaDevices.getDisplayMedia = async () => {
