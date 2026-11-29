@@ -56,10 +56,18 @@ import { joinRemotePeer, rememberRemoteStream, syncRoomPeers } from '../webrtc/p
 import type { TranscriptSegment } from '../transcript/segments';
 import { normalizeBoardFile } from '../whiteboard/boardFiles';
 import {
+  applyBoardMove,
+  normalizeBoardItem,
+  normalizeBoardMove,
+  upsertById,
+} from '../whiteboard/boardItems';
+import {
   DEFAULT_ROOM_SETTINGS,
   INITIAL_PEER_STATE,
   normalizeRoomSettings,
   type BoardFile,
+  type BoardItem,
+  type BoardMove,
   type ChatMessage,
   type HostCommand,
   type PeerState,
@@ -134,6 +142,7 @@ export interface CollabSession {
   readonly messages: ChatMessage[];
   readonly strokes: Stroke[];
   readonly boardFiles: BoardFile[];
+  readonly boardItems: BoardItem[];
   /** Spoken turns in this room, oldest first. */
   readonly transcript: TranscriptSegment[];
   /** True while this participant's recognizer is running. */
@@ -195,8 +204,10 @@ export interface CollabSession {
   shareFile: (file: UploadableFile, onProgress: UploadProgress) => Promise<FileAttachment>;
   /** Delivers an email invite for this meeting. */
   sendInvite: (input: string) => Promise<ParsedContact>;
-  addStroke: (stroke: Omit<Stroke, 'id' | 'peerId'>) => void;
-  addBoardFile: (item: Omit<BoardFile, 'id' | 'peerId'>) => void;
+  addStroke: (stroke: Omit<Stroke, 'id' | 'peerId'>) => string;
+  addBoardFile: (item: Omit<BoardFile, 'id' | 'peerId'>) => string | null;
+  saveBoardItem: (item: Omit<BoardItem, 'id' | 'peerId'> & { id?: string }) => string | null;
+  moveBoardEntry: (move: BoardMove, announce?: boolean) => void;
   removeStrokes: (strokeIds: string[]) => void;
   removeBoardFiles: (ids: string[]) => void;
   /** Starts or stops live captions for this participant. */
@@ -282,6 +293,7 @@ export function useCollabSession(createSignaling: SignalingFactory): CollabSessi
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [strokes, setStrokes] = useState<Stroke[]>([]);
   const [boardFiles, setBoardFiles] = useState<BoardFile[]>([]);
+  const [boardItems, setBoardItems] = useState<BoardItem[]>([]);
   const [transcript, setTranscript] = useState<TranscriptSegment[]>([]);
   const [captionsOn, setCaptionsOn] = useState(false);
   const [captionError, setCaptionError] = useState<string | null>(null);
@@ -398,6 +410,7 @@ export function useCollabSession(createSignaling: SignalingFactory): CollabSessi
     setMessages([]);
     setStrokes([]);
     setBoardFiles([]);
+    setBoardItems([]);
     setTranscript([]);
     setCaptionError(null);
     setAssistantTurns([]);
@@ -545,6 +558,7 @@ export function useCollabSession(createSignaling: SignalingFactory): CollabSessi
           return next;
         });
         setBoardFiles(room.boardFiles ?? []);
+        setBoardItems(room.boardItems ?? []);
         setWorkspaceFiles(room.workspaceFiles ?? []);
         setTranscript((current) => {
           const next = mergeTranscript(current, room.transcript);
@@ -639,9 +653,17 @@ export function useCollabSession(createSignaling: SignalingFactory): CollabSessi
         });
       });
       signaling.on('board:file', (item) => {
-        setBoardFiles((current) =>
-          current.some((existing) => existing.id === item.id) ? current : [...current, item],
-        );
+        setBoardFiles((current) => upsertById(current, item));
+      });
+      signaling.on('board:item', (item) => {
+        setBoardItems((current) => upsertById(current, item));
+      });
+      signaling.on('board:move', (move) => {
+        if (move.kind === 'file') {
+          setBoardFiles((current) => applyBoardMove(current, move));
+        } else {
+          setBoardItems((current) => applyBoardMove(current, move));
+        }
       });
       signaling.on('board:remove', (ids) => {
         setStrokes((current) => {
@@ -650,6 +672,7 @@ export function useCollabSession(createSignaling: SignalingFactory): CollabSessi
           return next;
         });
         setBoardFiles((current) => current.filter((item) => !ids.includes(item.id)));
+        setBoardItems((current) => current.filter((item) => !ids.includes(item.id)));
       });
       signaling.on('transcript:segment', (segment) => {
         setTranscript((current) => {
@@ -1411,6 +1434,7 @@ export function useCollabSession(createSignaling: SignalingFactory): CollabSessi
         return next;
       });
       signalingRef.current?.emit('board:stroke', stroke);
+      return stroke.id;
     },
     [selfPeerId],
   );
@@ -1423,13 +1447,48 @@ export function useCollabSession(createSignaling: SignalingFactory): CollabSessi
         selfPeerId ?? 'self',
       );
       if (!item) {
-        return;
+        return null;
       }
       setBoardFiles((current) => [...current, item]);
       signalingRef.current?.emit('board:file', item);
+      return item.id;
     },
     [selfPeerId],
   );
+
+  const saveBoardItem = useCallback(
+    (draft: Omit<BoardItem, 'id' | 'peerId'> & { id?: string }) => {
+      const item = normalizeBoardItem(
+        { ...draft, id: draft.id ?? randomUUID() },
+        selfPeerId ?? 'self',
+      );
+      if (!item) {
+        return null;
+      }
+      setBoardItems((current) => {
+        const owner = current.find((existing) => existing.id === item.id)?.peerId;
+        return upsertById(current, owner ? { ...item, peerId: owner } : item);
+      });
+      signalingRef.current?.emit('board:item', item);
+      return item.id;
+    },
+    [selfPeerId],
+  );
+
+  const moveBoardEntry = useCallback((draft: BoardMove, announce = true) => {
+    const move = normalizeBoardMove(draft);
+    if (!move) {
+      return;
+    }
+    if (move.kind === 'file') {
+      setBoardFiles((current) => applyBoardMove(current, move));
+    } else {
+      setBoardItems((current) => applyBoardMove(current, move));
+    }
+    if (announce) {
+      signalingRef.current?.emit('board:move', move);
+    }
+  }, []);
 
   const removeFromBoard = useCallback((ids: string[]) => {
     setStrokes((current) => {
@@ -1441,6 +1500,7 @@ export function useCollabSession(createSignaling: SignalingFactory): CollabSessi
       return next;
     });
     setBoardFiles((current) => current.filter((item) => !ids.includes(item.id)));
+    setBoardItems((current) => current.filter((item) => !ids.includes(item.id)));
     signalingRef.current?.emit('board:remove', ids);
   }, []);
 
@@ -1904,6 +1964,7 @@ export function useCollabSession(createSignaling: SignalingFactory): CollabSessi
     messages,
     strokes,
     boardFiles,
+    boardItems,
     transcript,
     captionsOn,
     captionError,
@@ -1953,6 +2014,8 @@ export function useCollabSession(createSignaling: SignalingFactory): CollabSessi
     sendInvite,
     addStroke,
     addBoardFile,
+    saveBoardItem,
+    moveBoardEntry,
     removeStrokes: removeFromBoard,
     removeBoardFiles: removeFromBoard,
     toggleCaptions,

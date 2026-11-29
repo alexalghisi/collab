@@ -473,6 +473,9 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
                 <Whiteboard
                   strokes={session.strokes}
                   boardFiles={session.boardFiles}
+                  boardItems={session.boardItems}
+                  onSaveItem={session.saveBoardItem}
+                  onMoveEntry={session.moveBoardEntry}
                   selfPeerId={session.selfPeerId}
                   onAddStroke={session.addStroke}
                   onRemoveStrokes={session.removeStrokes}

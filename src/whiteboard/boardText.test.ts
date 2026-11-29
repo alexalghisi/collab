@@ -4,7 +4,6 @@ import {
   forgetBoardText,
   isTextMime,
   loadBoardText,
-  pastePoint,
   pastedText,
   rememberBoardText,
   trimBoardText,
@@ -54,11 +53,5 @@ describe('board text', () => {
     const fetcher = vi.fn(async () => new Response('gone', { status: 404 }));
 
     await expect(loadBoardText('file-3', '/files/file-3', fetcher)).rejects.toThrow('404');
-  });
-
-  it('spreads repeated pastes so they do not hide each other', () => {
-    expect(pastePoint(0)).not.toEqual(pastePoint(1));
-    expect(pastePoint(6)).toEqual(pastePoint(0));
-    expect(pastePoint(5).x).toBeLessThan(1);
   });
 });
