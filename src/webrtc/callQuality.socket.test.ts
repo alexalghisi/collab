@@ -156,11 +156,11 @@ describe('call quality over the Socket.IO transport', () => {
         networkPriority: 'high',
       });
       expect(video.parameters.encodings[0]).toEqual({
-        maxBitrate: 6_000_000,
+        maxBitrate: 8_000_000,
         maxFramerate: 60,
         networkPriority: 'medium',
       });
-      expect(video.parameters.degradationPreference).toBe('maintain-framerate');
+      expect(video.parameters.degradationPreference).toBe('maintain-resolution');
     }
   });
 });

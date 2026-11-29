@@ -155,8 +155,49 @@ function hintStream(stream: MediaStream): MediaStream {
   }
   for (const track of stream.getVideoTracks()) {
     hintContent(track, 'motion');
+    void sharpenCamera(track);
   }
   return stream;
+}
+
+interface RangeCapability {
+  readonly max?: number;
+}
+
+export function sharpestCameraConstraints(capabilities: {
+  width?: RangeCapability;
+  height?: RangeCapability;
+  frameRate?: RangeCapability;
+}): MediaTrackConstraints | null {
+  const width = capabilities.width?.max;
+  const height = capabilities.height?.max;
+  if (!width || !height) {
+    return null;
+  }
+  const wide = Math.min(width, 3840);
+  const tall = Math.min(height, 2160);
+  return {
+    width: { ideal: wide },
+    height: { ideal: Math.min(tall, Math.round((wide * 9) / 16)) },
+    frameRate: { ideal: Math.min(30, capabilities.frameRate?.max ?? 30) },
+  };
+}
+
+export async function sharpenCamera(track: MediaStreamTrack): Promise<void> {
+  if (typeof track.getCapabilities !== 'function' || typeof track.applyConstraints !== 'function') {
+    return;
+  }
+  try {
+    const wanted = sharpestCameraConstraints(track.getCapabilities());
+    const current = track.getSettings?.() ?? {};
+    const target = (wanted?.width as ConstrainULongRange | undefined)?.ideal ?? 0;
+    if (wanted && target > (current.width ?? 0)) {
+      await track.applyConstraints(wanted);
+    }
+    console.info('[collab] camera resolution', track.getSettings?.());
+  } catch {
+    return;
+  }
 }
 
 function isMediaTimeout(cause: unknown): boolean {

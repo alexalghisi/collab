@@ -844,6 +844,9 @@ export function useCollabSession(createSignaling: SignalingFactory): CollabSessi
       if (processed) {
         voiceProcessorRef.current = processed;
         outgoing = processed.track;
+      } else {
+        noiseOnRef.current = false;
+        setNoiseSuppression(false);
       }
     }
     if (generation !== voiceGenerationRef.current || streamRef.current !== stream) {

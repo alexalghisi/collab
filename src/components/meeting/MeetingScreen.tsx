@@ -23,6 +23,7 @@ import type { CollabSession } from '../../hooks/useCollabSession';
 import { INVITE_ACTION_LABEL } from '../../meeting/invite';
 import { colors } from '../../theme';
 import { cameraOn, microphoneUnmuted } from '../../webrtc/captureState';
+import { noiseFilterNotice, noiseSuppressionSupported } from '../../webrtc/noiseSuppression';
 import { Button } from '../ui/Button';
 import { VideoTile } from '../VideoTile';
 import { ChatPanel } from './ChatPanel';
@@ -69,6 +70,7 @@ const PROBLEM_HANDLE_WIDTH = 8;
 /** Share of a phone's width for a presented screen floating over the editor. */
 const SHARE_PIP_WIDTH_SHARE = 0.7;
 const CAN_SHARE_SCREEN = Platform.OS === 'web';
+const NOTICE_MS = 6000;
 
 function columnsFor(tileCount: number, width: number): number {
   if (tileCount === 1) {
@@ -91,6 +93,7 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
   const [mobileProblem, setMobileProblem] = useState(false);
   const [problemWidth, setProblemWidth] = useState(DEFAULT_PANEL_WIDTH);
   const [spotlitPeerId, setSpotlitPeerId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const problems = useProblemBrowser(session);
 
   // When anyone opens a problem or runs the examples, bring the panel back on
@@ -141,6 +144,22 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
       setReadCount(session.messages.length);
     }
   }, [panel, session.messages.length]);
+
+  const toggleNoiseFilter = (): void => {
+    const next = !session.noiseSuppression;
+    setNotice(noiseFilterNotice(next, noiseSuppressionSupported()));
+    if (noiseSuppressionSupported()) {
+      session.toggleNoiseSuppression();
+    }
+  };
+
+  useEffect(() => {
+    if (!notice) {
+      return;
+    }
+    const timer = setTimeout(() => setNotice(null), NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   const togglePanel = (next: Exclude<Panel, null>): void => {
     setPanel((current) => (current === next ? null : next));
@@ -429,6 +448,13 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
           />
         )}
 
+        {notice && (
+          <View style={styles.notice} accessibilityRole="alert">
+            <Ionicons name="information-circle" size={18} color={colors.text} />
+            <Text style={styles.noticeText}>{notice}</Text>
+          </View>
+        )}
+
         {session.error && (
           <Pressable
             style={styles.errorBanner}
@@ -479,9 +505,9 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
             />
             <ToolbarButton
               icon={session.noiseSuppression ? 'pulse' : 'pulse-outline'}
-              label={session.noiseSuppression ? 'Noise on' : 'Noise off'}
+              label="Denoise"
               active={session.noiseSuppression}
-              onPress={session.toggleNoiseSuppression}
+              onPress={toggleNoiseFilter}
             />
             <ToolbarButton
               icon={session.speakerLabel === 'Headphones' ? 'headset' : 'volume-high'}
@@ -879,6 +905,24 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     paddingHorizontal: 16,
     paddingVertical: 12,
+  },
+  notice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    marginHorizontal: 16,
+    marginBottom: 8,
+    borderRadius: 12,
+    backgroundColor: colors.surfaceRaised,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  noticeText: {
+    flexShrink: 1,
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: '600',
   },
   micBannerText: {
     color: colors.text,
