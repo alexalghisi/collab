@@ -13,6 +13,7 @@ export interface ToolbarButtonProps {
   danger?: boolean;
   disabled?: boolean;
   badge?: number;
+  dense?: boolean;
 }
 
 export function ToolbarButton({
@@ -23,11 +24,13 @@ export function ToolbarButton({
   danger = false,
   disabled = false,
   badge = 0,
+  dense = false,
 }: ToolbarButtonProps) {
   return (
     <Pressable
       style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
         styles.button,
+        dense && styles.buttonDense,
         (hovered || pressed) && !disabled && styles.buttonHover,
         disabled && styles.disabled,
       ]}
@@ -35,8 +38,16 @@ export function ToolbarButton({
       disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={label}
+      {...({ title: label } as object)}
     >
-      <View style={[styles.iconWrap, active && styles.iconActive, danger && styles.iconDanger]}>
+      <View
+        style={[
+          styles.iconWrap,
+          dense && styles.iconDense,
+          active && styles.iconActive,
+          danger && styles.iconDanger,
+        ]}
+      >
         <Ionicons name={icon} size={20} color={colors.text} />
         {badge > 0 && (
           <View style={styles.badge}>
@@ -44,9 +55,11 @@ export function ToolbarButton({
           </View>
         )}
       </View>
-      <Text style={styles.label} numberOfLines={1}>
-        {label}
-      </Text>
+      {!dense && (
+        <Text style={styles.label} numberOfLines={1}>
+          {label}
+        </Text>
+      )}
     </Pressable>
   );
 }
@@ -57,6 +70,15 @@ const styles = StyleSheet.create({
     gap: 4,
     width: 64,
     paddingVertical: 4,
+    borderRadius: 12,
+  },
+  buttonDense: {
+    width: 44,
+    paddingVertical: 2,
+  },
+  iconDense: {
+    width: 40,
+    height: 40,
     borderRadius: 12,
   },
   buttonHover: {

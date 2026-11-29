@@ -140,6 +140,34 @@ export interface Stroke {
   readonly width: number;
   /** Flat x,y pairs normalised to 0..1 so every screen size renders the same drawing. */
   readonly points: number[];
+  readonly opacity?: number;
+}
+
+export type BoardItemKind = 'text' | 'note' | 'rect' | 'ellipse' | 'line' | 'arrow';
+
+export interface BoardItem {
+  readonly id: string;
+  readonly peerId: string;
+  readonly kind: BoardItemKind;
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+  readonly color: string;
+  readonly text: string;
+  readonly fontSize: number;
+  readonly strokeWidth: number;
+  readonly flipX: boolean;
+  readonly flipY: boolean;
+}
+
+export interface BoardMove {
+  readonly id: string;
+  readonly kind: 'file' | 'item';
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
 }
 
 export interface BoardFile {
@@ -226,6 +254,7 @@ export interface RoomJoinedPayload {
   readonly transcript: TranscriptSegment[];
   readonly messages: ChatMessage[];
   readonly boardFiles: BoardFile[];
+  readonly boardItems?: BoardItem[];
   /** Extra files next to the shared program (`date.in`, `date.out`, …). */
   readonly workspaceFiles: WorkspaceFile[];
   /** The problem the host last shared. Empty until somebody picks one. */
@@ -263,6 +292,8 @@ export interface ClientToServerEvents {
   'chat:delete': (payload: ChatDeletePayload) => void;
   'board:stroke': (stroke: Stroke) => void;
   'board:file': (item: BoardFile) => void;
+  'board:item': (item: BoardItem) => void;
+  'board:move': (move: BoardMove) => void;
   'board:remove': (strokeIds: string[]) => void;
   /** Base64-encoded Yjs document update for the shared code editor. */
   'code:update': (update: string) => void;
@@ -296,6 +327,8 @@ export interface ServerToClientEvents {
   'chat:deleted': (message: ChatMessage) => void;
   'board:stroke': (stroke: Stroke) => void;
   'board:file': (item: BoardFile) => void;
+  'board:item': (item: BoardItem) => void;
+  'board:move': (move: BoardMove) => void;
   'board:remove': (strokeIds: string[]) => void;
   'code:update': (update: string) => void;
   'code:awareness': (update: string) => void;

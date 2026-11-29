@@ -18,6 +18,13 @@ import type { FileAttachment } from '../../src/files/attachments';
 import { normalizeTranscriptSegment, type TranscriptSegment } from '../../src/transcript/segments';
 import { normalizeBoardFile } from '../../src/whiteboard/boardFiles';
 import {
+  applyBoardMove,
+  MAX_BOARD_ITEMS,
+  normalizeBoardItem,
+  normalizeBoardMove,
+  upsertById,
+} from '../../src/whiteboard/boardItems';
+import {
   applyProblemSelect,
   EMPTY_SHARED_PROBLEM,
   normalizeSharedProblem,
@@ -27,6 +34,7 @@ import {
   INITIAL_PEER_STATE,
   normalizeRoomSettings,
   type BoardFile,
+  type BoardItem,
   type ChatMessage,
   type ClientToServerEvents,
   type PeerInfo,
@@ -110,6 +118,7 @@ interface RoomState {
   hostPeerId: string;
   strokes: Stroke[];
   boardFiles: BoardFile[];
+  boardItems: BoardItem[];
   /** Recent chat, kept so the assistant can read what the room said. */
   messages: ChatMessage[];
   /** Spoken turns so far; a late joiner gets the same log as everyone else. */
@@ -156,6 +165,7 @@ function roomOf(roomId: string, firstPeerId: string): RoomState {
       hostPeerId: firstPeerId,
       strokes: [],
       boardFiles: [],
+      boardItems: [],
       messages: [],
       transcript: [],
       code: new Y.Doc(),
@@ -220,6 +230,7 @@ async function admit(io: CollabServer, socket: CollabServerSocket, roomId: strin
     transcript: room.transcript,
     messages: room.messages,
     boardFiles: room.boardFiles,
+    boardItems: room.boardItems,
     workspaceFiles: room.workspaceFiles,
     problem: room.problem,
   });
@@ -653,8 +664,42 @@ function registerSocket(
     if (room && socket.data.roomId) {
       room.strokes = room.strokes.filter((stroke) => !ids.includes(stroke.id));
       room.boardFiles = room.boardFiles.filter((item) => !ids.includes(item.id));
+      room.boardItems = room.boardItems.filter((item) => !ids.includes(item.id));
       socket.to(socket.data.roomId).emit('board:remove', ids);
     }
+  });
+
+  socket.on('board:item', (draft) => {
+    const room = currentRoom();
+    const { roomId } = socket.data;
+    if (!room || !roomId) {
+      return;
+    }
+    const existing = room.boardItems.find((item) => item.id === draft?.id);
+    if (!existing && room.boardItems.length >= MAX_BOARD_ITEMS) {
+      return;
+    }
+    const item = normalizeBoardItem(draft, existing?.peerId ?? socket.id);
+    if (!item) {
+      return;
+    }
+    room.boardItems = upsertById(room.boardItems, item);
+    socket.to(roomId).emit('board:item', item);
+  });
+
+  socket.on('board:move', (draft) => {
+    const room = currentRoom();
+    const { roomId } = socket.data;
+    const move = normalizeBoardMove(draft);
+    if (!room || !roomId || !move) {
+      return;
+    }
+    if (move.kind === 'file') {
+      room.boardFiles = applyBoardMove(room.boardFiles, move);
+    } else {
+      room.boardItems = applyBoardMove(room.boardItems, move);
+    }
+    socket.to(roomId).emit('board:move', move);
   });
 
   socket.on('code:update', (update) => {

@@ -15,8 +15,8 @@ export type VideoContent = 'camera' | 'screen';
  * backs off on its own when the link cannot carry it.
  */
 const VIDEO_MAX_BITRATE_BPS: Record<VideoContent, number> = {
-  camera: 6_000_000,
-  screen: 8_000_000,
+  camera: 8_000_000,
+  screen: 10_000_000,
 };
 
 const VIDEO_MAX_FRAMERATE: Record<VideoContent, number> = {
@@ -29,7 +29,7 @@ const VIDEO_MAX_FRAMERATE: Record<VideoContent, number> = {
  * unreadable the moment it is scaled down.
  */
 const VIDEO_DEGRADATION: Record<VideoContent, RTCDegradationPreference> = {
-  camera: 'maintain-framerate',
+  camera: 'maintain-resolution',
   screen: 'maintain-resolution',
 };
 
@@ -169,4 +169,83 @@ function mergeParameters(existing: string, wanted: string): string {
     }
   }
   return [...merged].map(([key, value]) => (value === '' ? key : `${key}=${value}`)).join(';');
+}
+
+const VIDEO_CODEC_ORDER = ['video/vp9', 'video/h264', 'video/av1', 'video/vp8'];
+
+function codecRank(codec: { mimeType: string; sdpFmtpLine?: string }): number {
+  const rank = VIDEO_CODEC_ORDER.indexOf(codec.mimeType.toLowerCase());
+  if (rank === -1) {
+    return VIDEO_CODEC_ORDER.length;
+  }
+  const baseProfile =
+    codec.mimeType.toLowerCase() !== 'video/vp9' ||
+    !/profile-id=[1-3]/.test(codec.sdpFmtpLine ?? '');
+  return baseProfile ? rank : rank + 0.5;
+}
+
+export function sharpCodecOrder<T extends { mimeType: string; sdpFmtpLine?: string }>(
+  codecs: readonly T[],
+): T[] {
+  return codecs
+    .map((codec, index) => ({ codec, index }))
+    .sort((a, b) => codecRank(a.codec) - codecRank(b.codec) || a.index - b.index)
+    .map(({ codec }) => codec);
+}
+
+interface CodecTransceiver {
+  setCodecPreferences?: (codecs: RTCRtpCodec[]) => void;
+}
+
+export function preferSharpCodecs(transceiver: CodecTransceiver | undefined): void {
+  const receiver = (globalThis as { RTCRtpReceiver?: typeof RTCRtpReceiver }).RTCRtpReceiver;
+  if (typeof transceiver?.setCodecPreferences !== 'function' || !receiver?.getCapabilities) {
+    return;
+  }
+  try {
+    const codecs = receiver.getCapabilities('video')?.codecs ?? [];
+    if (codecs.length > 0) {
+      transceiver.setCodecPreferences(sharpCodecOrder(codecs));
+    }
+  } catch {
+    return;
+  }
+}
+
+export const VIDEO_START_BITRATE_KBPS = 2500;
+const VIDEO_BITRATE_HINT = `x-google-start-bitrate=${VIDEO_START_BITRATE_KBPS}`;
+
+export function withSharpVideo(description: RTCSessionDescriptionInit): RTCSessionDescriptionInit {
+  const sdp = description.sdp;
+  if (!sdp) {
+    return description;
+  }
+  const payloadTypes = new Set(
+    [...sdp.matchAll(/^a=rtpmap:(\d+) (?:VP8|VP9|H264|AV1)\/90000/gim)].map((match) => match[1]),
+  );
+  if (payloadTypes.size === 0) {
+    return description;
+  }
+  const lines = sdp.split(/(?<=\r?\n)/);
+  const described = new Set(
+    lines
+      .map((line) => /^a=fmtp:(\d+) /.exec(line)?.[1])
+      .filter((payloadType): payloadType is string => payloadTypes.has(payloadType ?? '')),
+  );
+  const patched: string[] = [];
+  for (const line of lines) {
+    const fmtp = /^a=fmtp:(\d+) ([^\r\n]*)(\r?\n)?$/.exec(line);
+    if (fmtp && payloadTypes.has(fmtp[1])) {
+      patched.push(
+        `a=fmtp:${fmtp[1]} ${mergeParameters(fmtp[2], VIDEO_BITRATE_HINT)}${fmtp[3] ?? ''}`,
+      );
+      continue;
+    }
+    patched.push(line);
+    const rtpmap = /^a=rtpmap:(\d+) (?:VP8|VP9|H264|AV1)\/90000[^\r\n]*(\r?\n)?$/i.exec(line);
+    if (rtpmap && !described.has(rtpmap[1])) {
+      patched.push(`a=fmtp:${rtpmap[1]} ${VIDEO_BITRATE_HINT}${rtpmap[2] ?? '\r\n'}`);
+    }
+  }
+  return { ...description, sdp: patched.join('') };
 }

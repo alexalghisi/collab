@@ -57,6 +57,7 @@ import {
   DEFAULT_ROOM_SETTINGS,
   normalizeRoomSettings,
   type BoardFile,
+  type BoardItem,
   type ChatMessage,
   type HostCommand,
   type PeerInfo,
@@ -176,6 +177,7 @@ class FirestoreChannel implements SignalingChannel {
   private readonly messages: CollectionReference;
   private readonly strokes: CollectionReference;
   private readonly boardFiles: CollectionReference;
+  private readonly boardItems: CollectionReference;
   private readonly codeUpdates: CollectionReference;
   private readonly codeRuns: CollectionReference;
   private readonly transcript: CollectionReference;
@@ -250,11 +252,21 @@ class FirestoreChannel implements SignalingChannel {
     'board:file': (item) => {
       void setDoc(doc(this.boardFiles, item.id), item);
     },
+    'board:item': (item) => {
+      void setDoc(doc(this.boardItems, item.id), item);
+    },
+    'board:move': (move) => {
+      const target = move.kind === 'file' ? this.boardFiles : this.boardItems;
+      void updateDoc(doc(target, move.id), { x: move.x, y: move.y, w: move.w, h: move.h }).catch(
+        () => undefined,
+      );
+    },
     'board:remove': (ids) => {
       const batch = writeBatch(this.room.firestore);
       for (const id of ids) {
         batch.delete(doc(this.strokes, id));
         batch.delete(doc(this.boardFiles, id));
+        batch.delete(doc(this.boardItems, id));
       }
       void batch.commit();
     },
@@ -324,6 +336,7 @@ class FirestoreChannel implements SignalingChannel {
     this.messages = collection(this.room, 'messages');
     this.strokes = collection(this.room, 'strokes');
     this.boardFiles = collection(this.room, 'boardFiles');
+    this.boardItems = collection(this.room, 'boardItems');
     this.codeUpdates = collection(this.room, 'codeUpdates');
     this.codeRuns = collection(this.room, 'runs');
     this.transcript = collection(this.room, 'transcript');
@@ -384,6 +397,7 @@ class FirestoreChannel implements SignalingChannel {
     // After room:joined, so the existing drawing streams in as board:stroke events.
     this.subscribeStrokes();
     this.subscribeBoardFiles();
+    this.subscribeBoardItems();
     this.subscribeCodeUpdates();
     this.subscribeCodeRuns();
     this.subscribeTranscript();
@@ -736,8 +750,25 @@ class FirestoreChannel implements SignalingChannel {
     const unsubscribe = onSnapshot(this.boardFiles, (snapshot) => {
       const removed: string[] = [];
       for (const change of snapshot.docChanges()) {
-        if (change.type === 'added') {
+        if (change.type === 'added' || change.type === 'modified') {
           this.emitter.dispatch('board:file', change.doc.data() as BoardFile);
+        } else if (change.type === 'removed') {
+          removed.push(change.doc.id);
+        }
+      }
+      if (removed.length > 0) {
+        this.emitter.dispatch('board:remove', removed);
+      }
+    });
+    this.unsubscribers.push(unsubscribe);
+  }
+
+  private subscribeBoardItems(): void {
+    const unsubscribe = onSnapshot(this.boardItems, (snapshot) => {
+      const removed: string[] = [];
+      for (const change of snapshot.docChanges()) {
+        if (change.type === 'added' || change.type === 'modified') {
+          this.emitter.dispatch('board:item', change.doc.data() as BoardItem);
         } else if (change.type === 'removed') {
           removed.push(change.doc.id);
         }

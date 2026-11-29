@@ -7,6 +7,8 @@ import {
   acquireLocalStream,
   acquireMicrophoneTrack,
   acquireScreenTrack,
+  sharpenCamera,
+  sharpestCameraConstraints,
 } from './media';
 
 afterEach(() => {
@@ -237,5 +239,51 @@ describe('media capture', () => {
 
     expect(getUserMedia).toHaveBeenCalledTimes(2);
     expect(maxActive).toBe(1);
+  });
+});
+
+describe('camera sharpening', () => {
+  it('asks for the widest 16:9 picture the camera can give', () => {
+    expect(
+      sharpestCameraConstraints({
+        width: { max: 1920 },
+        height: { max: 1440 },
+        frameRate: { max: 60 },
+      }),
+    ).toEqual({ width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } });
+  });
+
+  it('has nothing to ask a camera that reports no sizes', () => {
+    expect(sharpestCameraConstraints({})).toBeNull();
+  });
+
+  it('raises a camera that opened below its best resolution', async () => {
+    const applyConstraints = vi.fn(async () => undefined);
+    const track = {
+      getCapabilities: () => ({ width: { max: 1920 }, height: { max: 1080 } }),
+      getSettings: () => ({ width: 640, height: 480 }),
+      applyConstraints,
+    } as unknown as MediaStreamTrack;
+
+    await sharpenCamera(track);
+
+    expect(applyConstraints).toHaveBeenCalledWith({
+      width: { ideal: 1920 },
+      height: { ideal: 1080 },
+      frameRate: { ideal: 30 },
+    });
+  });
+
+  it('leaves a camera that is already at its best', async () => {
+    const applyConstraints = vi.fn(async () => undefined);
+    const track = {
+      getCapabilities: () => ({ width: { max: 1280 }, height: { max: 720 } }),
+      getSettings: () => ({ width: 1280, height: 720 }),
+      applyConstraints,
+    } as unknown as MediaStreamTrack;
+
+    await sharpenCamera(track);
+
+    expect(applyConstraints).not.toHaveBeenCalled();
   });
 });

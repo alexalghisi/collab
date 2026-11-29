@@ -3,7 +3,14 @@ import { qualityFromStats, type LinkQuality } from './linkQuality';
 import type { PeerInfo } from '../signaling/events';
 import type { SignalingChannel } from '../signaling/SignalingChannel';
 import { playPeerAudio, stopAllPeerAudio, stopPeerAudio } from './remotePlayback';
-import { tuneAudioSender, tuneVideoSender, videoContentOf, withClearAudio } from './quality';
+import {
+  preferSharpCodecs,
+  tuneAudioSender,
+  tuneVideoSender,
+  videoContentOf,
+  withClearAudio,
+  withSharpVideo,
+} from './quality';
 
 export interface PeerConnectionManagerOptions {
   readonly signaling: SignalingChannel;
@@ -223,6 +230,11 @@ export class PeerConnectionManager {
         return [kind, sender];
       }),
     ) as Record<MediaKind, RTCRtpSender>;
+    preferSharpCodecs(
+      typeof connection.getTransceivers === 'function'
+        ? connection.getTransceivers().find((transceiver) => transceiver.sender === senders.video)
+        : undefined,
+    );
 
     connection.addEventListener('icecandidate', (event) => {
       if (event.candidate) {
@@ -406,7 +418,7 @@ export class PeerConnectionManager {
     event: 'signal:offer' | 'signal:answer',
     description: RTCSessionDescriptionInit,
   ): Promise<void> {
-    const tuned = withClearAudio(description);
+    const tuned = withSharpVideo(withClearAudio(description));
     let published = tuned;
     try {
       await entry.connection.setLocalDescription(tuned);
