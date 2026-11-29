@@ -90,7 +90,7 @@ Check it with two devices. Put the laptop on Wi-Fi and the phone on the same Wi-
 
 ### Voice
 
-The microphone is opened at 48 kHz, mono, with echo cancellation, noise suppression and auto gain. In Chrome the outgoing voice also goes through RNNoise (`@shiguredo/noise-suppression`). **Noise on** is the default; the same button turns it off. Opus is asked for 64 kbps, in-band FEC, no discontinuous transmission, and mono. Your own tile stays muted, and the meter does not play the microphone back, so the room is not fed into itself.
+The microphone is opened at 48 kHz, mono, with echo cancellation, noise suppression and auto gain. In Chrome the outgoing voice also goes through RNNoise (`@shiguredo/noise-suppression`). The **Denoise** button turns that extra filter on and off, and a notice says what changed. Opus is asked for 64 kbps, in-band FEC, no discontinuous transmission, and mono. Your own tile stays muted, and the meter does not play the microphone back, so the room is not fed into itself.
 
 A green border on a tile means that person is speaking. **Speaker** / **Headphones** on the toolbar switches the playback device.
 

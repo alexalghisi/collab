@@ -52,3 +52,12 @@ export async function openNoiseSuppression(
     return null;
   }
 }
+
+export function noiseFilterNotice(enabled: boolean, supported: boolean): string {
+  if (!supported) {
+    return "The noise filter needs Chrome or Edge on a computer or Android. Your microphone keeps the browser's own noise reduction.";
+  }
+  return enabled
+    ? 'Noise filter on: others no longer hear your keyboard, fan or room noise. What you hear does not change.'
+    : "Noise filter off: others hear your microphone with the browser's standard noise reduction only.";
+}
