@@ -30,12 +30,14 @@ import { ChatPanel } from './ChatPanel';
 import { DevicePanel } from './DevicePanel';
 import { FilesPanel } from './FilesPanel';
 import { InvitePanel } from './InvitePanel';
-import { codeFillsScreen, isCompactCall } from './callLayout';
+import { codeFillsScreen, isCompactCall, stripTileWidth, toolbarIsDense } from './callLayout';
 import { CodePanel } from './CodePanel';
 import { DraggablePip } from './DraggablePip';
 import { FloatingWindow } from './FloatingWindow';
 import { PANEL_SIDE_KEY, PanelDockContext, readPanelSide, type PanelSide } from './panelDock';
+import { clampSidePanelWidth, readStoredSize, SIDE_PANEL_WIDTH_KEY } from './panelSizes';
 import { ProblemsPanel } from './ProblemsPanel';
+import { RESIZE_HANDLE_SIZE, ResizeHandle } from './ResizeHandle';
 import { ParticipantsPanel, type ParticipantRow } from './ParticipantsPanel';
 import { ReactionPicker } from './ReactionPicker';
 import {
@@ -63,12 +65,9 @@ type Panel = 'participants' | 'chat' | 'invite' | 'files' | 'devices' | null;
 type Stage = 'grid' | 'whiteboard' | 'code';
 
 const WIDE_LAYOUT_MIN_WIDTH = 900;
-const PANEL_WIDTH = 340;
-/** Tile width in the strip shown above the whiteboard. */
-const STRIP_TILE_WIDTH = 180;
+const TOOLBAR_BUTTONS = 14;
 /** Room left around tiles by the strip's and the grid's padding. */
 const TILE_AREA_GUTTER = 24;
-const PROBLEM_HANDLE_WIDTH = 8;
 /** Share of a phone's width for a presented screen floating over the editor. */
 const SHARE_PIP_WIDTH_SHARE = 0.7;
 const CAN_SHARE_SCREEN = Platform.OS === 'web';
@@ -111,6 +110,9 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
     [panelSide],
   );
   const [notice, setNotice] = useState<string | null>(null);
+  const [sideSize, setSideSize] = useState<number | null>(() =>
+    readStoredSize(storage.read(SIDE_PANEL_WIDTH_KEY)),
+  );
   const problems = useProblemBrowser(session);
 
   // When anyone opens a problem or runs the examples, bring the panel back on
@@ -118,6 +120,7 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
   const sharedRunAt = session.problemSync.host.examples?.at ?? 0;
   const problemSignal = `${problems.slug ?? ''}|${problems.listing ? 'list' : 'detail'}|${sharedRunAt}`;
   const lastProblemSignal = useRef(problemSignal);
+  const compactRef = useRef(false);
   useEffect(() => {
     if (lastProblemSignal.current === problemSignal) {
       return;
@@ -125,11 +128,11 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
     lastProblemSignal.current = problemSignal;
     if (problems.slug && !problems.listing) {
       setProblemsOpen(true);
-      if (isCompactProblemLayout(width)) {
+      if (compactRef.current) {
         setMobileProblem(true);
       }
     }
-  }, [problemSignal, problems.slug, problems.listing, width]);
+  }, [problemSignal, problems.slug, problems.listing]);
 
   const sharerPeerId = activeScreenSharer(session.participants);
   const previousSharer = useRef(sharerPeerId);
@@ -140,12 +143,17 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
   }, [sharerPeerId]);
 
   const stage: Stage = session.settings.stage;
-  const compactProblems = isCompactProblemLayout(width);
   const wide = width >= WIDE_LAYOUT_MIN_WIDTH;
+  const sideWidth = clampSidePanelWidth(sideSize, width);
+  const sideSpace = wide && panel ? sideWidth + RESIZE_HANDLE_SIZE : 0;
+  const compactProblems = isCompactProblemLayout(width - sideSpace);
+  compactRef.current = compactProblems;
+  const widthRef = useRef(width);
+  widthRef.current = width;
   const compact = isCompactCall(width);
   const fullCode = codeFillsScreen(width, stage);
   const showExtraTools = !compact || moreOpen;
-  const gridWidth = wide && panel ? width - PANEL_WIDTH : width;
+  const gridWidth = width - sideSpace;
   const tileCount = session.participants.length + 1;
   const cellWidth = `${100 / columnsFor(tileCount, gridWidth)}%` as const;
   const unread = session.messages.length - readCount;
@@ -187,24 +195,41 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
   };
 
   useEffect(() => {
-    setProblemWidth(readPanelWidth(storage.read(PROBLEMS_PANEL_WIDTH_KEY), width));
-  }, [width]);
+    setProblemWidth(readPanelWidth(storage.read(PROBLEMS_PANEL_WIDTH_KEY), width - sideSpace));
+  }, [width, sideSpace]);
 
-  const problemsBudget = Math.max(320, width - (wide && panel ? PANEL_WIDTH : 0));
+  const problemsBudget = Math.max(320, width - sideSpace);
   const columnWidth = clampPanelWidth(problemWidth, problemsBudget);
   const problemsDocked =
     stage === 'code' && !compactProblems && problemsOpen && session.code !== null;
   const stageWidth =
-    gridWidth - (problemsDocked ? columnWidth + PROBLEM_HANDLE_WIDTH : 0) - TILE_AREA_GUTTER;
+    gridWidth - (problemsDocked ? columnWidth + RESIZE_HANDLE_SIZE : 0) - TILE_AREA_GUTTER;
   const shareStripWidth = sharedScreenWidth(stageWidth, height, SHARE_HEIGHT_SHARE.strip);
   const shareGridWidth = sharedScreenWidth(stageWidth, height, SHARE_HEIGHT_SHARE.grid);
+  const dense =
+    wide &&
+    toolbarIsDense(
+      gridWidth - (problemsDocked ? columnWidth + RESIZE_HANDLE_SIZE : 0),
+      TOOLBAR_BUTTONS,
+    );
   const budgetRef = useRef(problemsBudget);
   budgetRef.current = problemsBudget;
 
   const resizeProblems = (delta: number): void => {
     setProblemWidth((current) => {
-      const next = clampPanelWidth(current + delta, budgetRef.current);
+      const next = clampPanelWidth(current - delta, budgetRef.current);
       storage.write(PROBLEMS_PANEL_WIDTH_KEY, String(next));
+      return next;
+    });
+  };
+
+  const resizeSide = (delta: number): void => {
+    setSideSize((current) => {
+      const next = clampSidePanelWidth(
+        clampSidePanelWidth(current, widthRef.current) - delta,
+        widthRef.current,
+      );
+      storage.write(SIDE_PANEL_WIDTH_KEY, String(next));
       return next;
     });
   };
@@ -323,7 +348,7 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
   const panelLeft = wide && panelSide === 'left';
 
   const sidePanel = panel && (
-    <View style={wide ? styles.sidePanel : styles.overlayPanel}>
+    <View style={wide ? [styles.sidePanel, { width: sideWidth }] : styles.overlayPanel}>
       <PanelDockContext.Provider value={wide ? panelDock : null}>
         {panel === 'participants' && (
           <ParticipantsPanel
@@ -375,6 +400,9 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
   return (
     <View style={styles.screen}>
       {panelLeft && sidePanel}
+      {panelLeft && panel && (
+        <ResizeHandle axis="x" label="Resize side panel" onDrag={(delta) => resizeSide(-delta)} />
+      )}
       <View style={styles.mainColumn}>
         <View style={styles.header}>
           <View style={styles.headerText}>
@@ -454,7 +482,7 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
                       key={key}
                       style={[
                         styles.cell,
-                        { width: key === sharerPeerId ? shareStripWidth : STRIP_TILE_WIDTH },
+                        { width: key === sharerPeerId ? shareStripWidth : stripTileWidth(height) },
                       ]}
                     >
                       {tile}
@@ -600,12 +628,14 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
             contentContainerStyle={[styles.toolbar, wide && styles.toolbarWrap]}
           >
             <ToolbarButton
+              dense={dense}
               icon={microphoneUnmuted(session.localStream) ? 'mic' : 'mic-off'}
               label={microphoneUnmuted(session.localStream) ? 'Mute' : 'Unmute'}
               danger={!microphoneUnmuted(session.localStream)}
               onPress={session.toggleMic}
             />
             <ToolbarButton
+              dense={dense}
               icon={cameraOn(session.localStream) ? 'videocam' : 'videocam-off'}
               label={cameraOn(session.localStream) ? 'Stop video' : 'Start video'}
               danger={!cameraOn(session.localStream)}
@@ -613,18 +643,21 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
               onPress={() => void session.toggleCamera()}
             />
             <ToolbarButton
+              dense={dense}
               icon={session.noiseSuppression ? 'pulse' : 'pulse-outline'}
               label="Denoise"
               active={session.noiseSuppression}
               onPress={toggleNoiseFilter}
             />
             <ToolbarButton
+              dense={dense}
               icon={session.speakerLabel === 'Headphones' ? 'headset' : 'volume-high'}
               label={session.speakerLabel}
               onPress={() => void session.cycleSpeaker()}
             />
             {showExtraTools && CAN_SHARE_SCREEN && (
               <ToolbarButton
+                dense={dense}
                 icon="desktop-outline"
                 label={session.self.screenSharing ? 'Stop share' : 'Share screen'}
                 active={session.self.screenSharing}
@@ -633,6 +666,7 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
             )}
             {showExtraTools && (
               <ToolbarButton
+                dense={dense}
                 icon={session.self.handRaised ? 'hand-left' : 'hand-left-outline'}
                 label={session.self.handRaised ? 'Lower hand' : 'Raise hand'}
                 active={session.self.handRaised}
@@ -641,6 +675,7 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
             )}
             {showExtraTools && (
               <ToolbarButton
+                dense={dense}
                 icon="happy-outline"
                 label="React"
                 active={reactionsOpen}
@@ -649,6 +684,7 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
             )}
             {showExtraTools && (
               <ToolbarButton
+                dense={dense}
                 icon="brush"
                 label="Whiteboard"
                 active={stage === 'whiteboard'}
@@ -656,12 +692,14 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
               />
             )}
             <ToolbarButton
+              dense={dense}
               icon="code-slash"
               label="Code"
               active={stage === 'code'}
               onPress={() => toggleStage('code')}
             />
             <ToolbarButton
+              dense={dense}
               icon="library-outline"
               label="Problems"
               active={stage === 'code' && (compactProblems ? mobileProblem : problemsOpen)}
@@ -681,6 +719,7 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
             />
             {compact && (
               <ToolbarButton
+                dense={dense}
                 icon="ellipsis-horizontal"
                 label={moreOpen ? 'Less' : 'More'}
                 active={moreOpen}
@@ -689,6 +728,7 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
             )}
             {showExtraTools && (
               <ToolbarButton
+                dense={dense}
                 icon="people"
                 label="Participants"
                 active={panel === 'participants'}
@@ -697,6 +737,7 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
             )}
             {showExtraTools && (
               <ToolbarButton
+                dense={dense}
                 icon="chatbubble-ellipses"
                 label="Chat"
                 active={panel === 'chat'}
@@ -706,6 +747,7 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
             )}
             {showExtraTools && (
               <ToolbarButton
+                dense={dense}
                 icon="folder-outline"
                 label="Files"
                 active={panel === 'files'}
@@ -715,6 +757,7 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
             )}
             {showExtraTools && (
               <ToolbarButton
+                dense={dense}
                 icon="settings-outline"
                 label="Devices"
                 active={panel === 'devices'}
@@ -724,15 +767,24 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
           </ScrollView>
           {/* Leave stays in reach however many tools scroll beside it. */}
           <View style={styles.toolbarEnd}>
-            <ToolbarButton icon="exit-outline" label="Leave" danger onPress={session.leave} />
+            <ToolbarButton
+              dense={dense}
+              icon="exit-outline"
+              label="Leave"
+              danger
+              onPress={session.leave}
+            />
           </View>
         </View>
       </View>
       {problemsDocked && (
         <>
-          <ProblemResizeHandle onDrag={resizeProblems} />
+          <ResizeHandle axis="x" label="Resize problems panel" onDrag={resizeProblems} />
           <View style={[styles.problemsColumn, { width: columnWidth }]}>{problemPanel}</View>
         </>
+      )}
+      {!panelLeft && panel && wide && (
+        <ResizeHandle axis="x" label="Resize side panel" onDrag={resizeSide} />
       )}
       {!panelLeft && sidePanel}
       {spotlit && (
@@ -768,50 +820,6 @@ function ProblemTab({
     >
       <Text style={styles.problemTabText}>{label}</Text>
     </Pressable>
-  );
-}
-
-function ProblemResizeHandle({ onDrag }: { onDrag: (delta: number) => void }) {
-  const host = useRef<View>(null);
-  useEffect(() => {
-    const node = host.current as unknown as HTMLElement | null;
-    if (!node || typeof node.addEventListener !== 'function' || typeof window === 'undefined') {
-      return;
-    }
-    let dragging = false;
-    let last = 0;
-    const down = (event: PointerEvent): void => {
-      dragging = true;
-      last = event.clientX;
-      node.setPointerCapture?.(event.pointerId);
-    };
-    const move = (event: PointerEvent): void => {
-      if (!dragging) {
-        return;
-      }
-      const delta = last - event.clientX;
-      last = event.clientX;
-      onDrag(delta);
-    };
-    const up = (): void => {
-      dragging = false;
-    };
-    node.addEventListener('pointerdown', down);
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    return () => {
-      node.removeEventListener('pointerdown', down);
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-    };
-  }, [onDrag]);
-  return (
-    <View
-      ref={host}
-      accessibilityRole="adjustable"
-      accessibilityLabel="Resize problems panel"
-      style={styles.resizeHandle}
-    />
   );
 }
 
@@ -913,11 +921,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
   },
-  resizeHandle: {
-    width: 8,
-    alignSelf: 'stretch',
-    backgroundColor: colors.border,
-  },
   stripScroll: {
     flexGrow: 0,
   },
@@ -936,7 +939,6 @@ const styles = StyleSheet.create({
     padding: 6,
   },
   sidePanel: {
-    width: PANEL_WIDTH,
     alignSelf: 'stretch',
     height: '100%',
     minHeight: 0,
