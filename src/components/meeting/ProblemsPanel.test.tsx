@@ -187,6 +187,30 @@ describe('ProblemsPanel', () => {
     expect(screen.getByText('6')).toBeTruthy();
   });
 
+  it('shows examples like collaborare.ro: drawing, explanation box, no raw markup', () => {
+    const detail: ProblemDetail = {
+      ...DETAIL,
+      hint: 'Folosește o variabilă semn.',
+      examples: [
+        {
+          input: '4\n5 2 -1 7\n',
+          output: '-5\n',
+          explanation: '1. Citim datele.\n2. Adunăm.\n3. Obținem:\n\n```text\n-5\n```',
+        },
+      ],
+    };
+    render(<ProblemsPanel {...props({ slug: 'suma-vector', detail })} />);
+    expect(screen.getByText('Cerință')).toBeTruthy();
+    expect(screen.getByText('Desen')).toBeTruthy();
+    expect(screen.getByText('Explicație')).toBeTruthy();
+    expect(screen.getByText('Citim datele.')).toBeTruthy();
+    expect(screen.queryByText(/```/)).toBeNull();
+    expect(screen.queryByText(/^1\. /)).toBeNull();
+    expect(screen.queryByText('Folosește o variabilă semn.')).toBeNull();
+    fireEvent.click(screen.getByText(/Arată indicația de rezolvare/));
+    expect(screen.getByText('Folosește o variabilă semn.')).toBeTruthy();
+  });
+
   it('shows pass and fail per example, with the output that differed', () => {
     render(
       <ProblemsPanel
