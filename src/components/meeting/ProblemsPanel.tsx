@@ -62,6 +62,7 @@ export interface ProblemsPanelProps {
   onOlympGrade: (grade: number | null) => void;
   onOlympLevel: (level: string | null) => void;
   onSelect: (slug: string) => void;
+  canNavigate?: boolean;
   onPrev: () => void;
   onNext: () => void;
   onRandom: () => void;
@@ -104,6 +105,7 @@ export function ProblemsPanel(props: ProblemsPanelProps) {
     onOlympGrade,
     onOlympLevel,
     onSelect,
+    canNavigate = problems.length > 0,
     onPrev,
     onNext,
     onRandom,
@@ -254,20 +256,20 @@ export function ProblemsPanel(props: ProblemsPanelProps) {
           a11yLabel="Previous problem"
           hint="Alt+Left"
           onPress={onPrev}
-          disabled={problems.length === 0}
+          disabled={!canNavigate}
         />
         <NavButton
           label="Next ▶"
           a11yLabel="Next problem"
           hint="Alt+Right"
           onPress={onNext}
-          disabled={problems.length === 0}
+          disabled={!canNavigate}
         />
         <NavButton
           label="Random"
           hint="Pick another problem"
           onPress={onRandom}
-          disabled={problems.length === 0}
+          disabled={!canNavigate}
         />
       </View>
       <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent}>
