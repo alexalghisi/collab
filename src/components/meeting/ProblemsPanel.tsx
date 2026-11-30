@@ -135,7 +135,7 @@ export function ProblemsPanel(props: ProblemsPanelProps) {
     return () => window.removeEventListener('keydown', onKey);
   }, [onNext, onPrev]);
 
-  const page = slug ? problemPageUrl(slug) : COLLABORARE_SITE;
+  const page = slug ? problemPageUrl(detail?.siteSlug ?? slug) : COLLABORARE_SITE;
   const collabOnly = detail?.collabOnly === true;
   const titleFor = (item: string): string =>
     problems.find((problem) => problem.slug === item)?.title ??
