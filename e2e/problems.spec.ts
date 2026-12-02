@@ -57,7 +57,50 @@ async function signedIn(browser: Browser, name: string): Promise<Page> {
     }
     await route.fulfill({ json: { status, program_output: output } });
   });
+  // Compiler Explorer stand-in for C++: the same local g++, answered in its shape.
+  await page.route('https://godbolt.org/api/compiler/**', async (route) => {
+    const compiler = new URL(route.request().url()).pathname.split('/')[3] ?? '';
+    const body = route.request().postDataJSON() as {
+      source: string;
+      options: { executeParameters: { stdin: string } };
+    };
+    compiles.push(compiler);
+    await route.fulfill({
+      json: explorerAnswer(body.source, body.options.executeParameters.stdin),
+    });
+  });
   return page;
+}
+
+const lines = (text: string): { text: string }[] =>
+  text === ''
+    ? []
+    : text
+        .replace(/\n$/, '')
+        .split('\n')
+        .map((line) => ({ text: line }));
+
+/** Compiler Explorer's answer for the same local build and run. */
+function explorerAnswer(code: string, stdin: string): Record<string, unknown> {
+  const wandbox = runCpp(code, stdin);
+  if (!('program_error' in wandbox)) {
+    return {
+      code: -1,
+      didExecute: false,
+      stderr: [{ text: 'Build failed' }],
+      buildResult: {
+        code: 1,
+        stderr: lines((wandbox.compiler_error ?? '').replaceAll('prog.cc', '<source>')),
+      },
+    };
+  }
+  return {
+    code: Number(wandbox.status),
+    didExecute: true,
+    timedOut: false,
+    stdout: lines(wandbox.program_output ?? ''),
+    stderr: lines(wandbox.program_error ?? ''),
+  };
 }
 
 /** g++ on this machine, answering the way Wandbox does for a build that fails or runs. */
@@ -151,7 +194,7 @@ test('a C++ solution is compiled once for all of its examples', async ({ browser
   await setEditorText(host, SUMA_CIFRELOR_CPP);
   await host.getByRole('button', { name: 'Run on examples' }).click();
   await expect(host.getByText(/3\/3 examples passed/)).toBeVisible();
-  expect(compilesOf(host)).toEqual(['gcc-13.2.0']);
+  expect(compilesOf(host)).toEqual(['g132']);
 
   // A wrong answer still shows what each example printed.
   await setEditorText(host, SUMA_CIFRELOR_CPP.replace('int total = 0;', 'int total = 1;'));
