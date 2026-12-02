@@ -57,7 +57,7 @@ async function signedIn(browser: Browser, name: string): Promise<Page> {
     }
     await route.fulfill({ json: { status, program_output: output } });
   });
-  // Compiler Explorer stand-in for C++: the same local g++, answered in its shape.
+  // Compiler Explorer stand-in: the same local g++ and python3, answered in its shape.
   await page.route('https://godbolt.org/api/compiler/**', async (route) => {
     const compiler = new URL(route.request().url()).pathname.split('/')[3] ?? '';
     const body = route.request().postDataJSON() as {
@@ -65,8 +65,11 @@ async function signedIn(browser: Browser, name: string): Promise<Page> {
       options: { executeParameters: { stdin: string } };
     };
     compiles.push(compiler);
+    const stdin = body.options.executeParameters.stdin;
     await route.fulfill({
-      json: explorerAnswer(body.source, body.options.executeParameters.stdin),
+      json: compiler.startsWith('python')
+        ? pythonAnswer(body.source, stdin)
+        : explorerAnswer(body.source, stdin),
     });
   });
   return page;
@@ -79,6 +82,22 @@ const lines = (text: string): { text: string }[] =>
         .replace(/\n$/, '')
         .split('\n')
         .map((line) => ({ text: line }));
+
+/** Compiler Explorer's answer for a Python program run on this machine. */
+function pythonAnswer(code: string, stdin: string): Record<string, unknown> {
+  const run = spawnSync('python3', ['-c', code], {
+    input: stdin,
+    encoding: 'utf8',
+    timeout: 10_000,
+  });
+  return {
+    code: run.status ?? 1,
+    didExecute: true,
+    timedOut: false,
+    stdout: lines(run.stdout ?? ''),
+    stderr: lines(run.stderr ?? ''),
+  };
+}
 
 /** Compiler Explorer's answer for the same local build and run. */
 function explorerAnswer(code: string, stdin: string): Record<string, unknown> {
