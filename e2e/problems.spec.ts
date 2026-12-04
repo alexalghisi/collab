@@ -350,3 +350,57 @@ test('both participants always see the same problem and example verdicts', async
   expect(errorsOf(host)).toEqual([]);
   expect(errorsOf(guest)).toEqual([]);
 });
+
+test('Prev, Next and Random move to another problem', async ({ browser }) => {
+  const host = await signedIn(browser, 'Host');
+  await host.goto('/');
+  await host.getByText('New meeting').first().click();
+  await host.waitForURL(/room=/);
+  await host.getByRole('button', { name: 'Problems', exact: true }).click();
+  await host.getByRole('button', { name: 'Suma cifrelor (OLI 5)' }).click();
+  const heading = host.getByRole('heading', { level: 2 });
+  await expect(heading).toHaveText('Suma cifrelor (OLI 5)');
+  await host.getByRole('button', { name: 'Load into editor' }).click();
+  await expect.poll(() => editorText(host)).not.toBe('');
+  await setEditorText(host, SUMA_CIFRELOR_CPP);
+  await host.getByRole('button', { name: 'Run on examples' }).click();
+  await expect(host.getByText(/3\/3 examples passed/)).toBeVisible();
+  await host.getByText('Exemplul 3').scrollIntoViewIfNeeded();
+  await host.mouse.wheel(0, 2000);
+
+  await host.getByRole('button', { name: 'Next problem' }).click();
+  await expect(heading).not.toHaveText('Suma cifrelor (OLI 5)');
+  const afterNext = await heading.textContent();
+
+  await host.getByRole('button', { name: 'Previous problem' }).click();
+  await expect(heading).toHaveText('Suma cifrelor (OLI 5)');
+
+  await host.getByRole('button', { name: 'Random' }).click();
+  await expect(heading).not.toHaveText('Suma cifrelor (OLI 5)');
+  expect(afterNext).not.toBeNull();
+  expect(errorsOf(host)).toEqual([]);
+});
+
+test('Prev, Next and Random still move when the search narrows the list to one problem', async ({
+  browser,
+}) => {
+  const host = await signedIn(browser, 'Host');
+  await host.goto('/');
+  await host.getByText('New meeting').first().click();
+  await host.waitForURL(/room=/);
+  await host.getByRole('button', { name: 'Problems', exact: true }).click();
+  await host.getByPlaceholder('Search problems').fill('ol5oli-suma-cifrelor');
+  await host.getByRole('button', { name: 'Suma cifrelor (OLI 5)' }).click();
+  const heading = host.getByRole('heading', { level: 2 });
+  await expect(heading).toHaveText('Suma cifrelor (OLI 5)');
+
+  await host.getByRole('button', { name: 'Next problem' }).click();
+  await expect(heading).not.toHaveText('Suma cifrelor (OLI 5)');
+
+  await host.getByRole('button', { name: 'Previous problem' }).click();
+  await expect(heading).toHaveText('Suma cifrelor (OLI 5)');
+
+  await host.getByRole('button', { name: 'Random' }).click();
+  await expect(heading).not.toHaveText('Suma cifrelor (OLI 5)');
+  expect(errorsOf(host)).toEqual([]);
+});
