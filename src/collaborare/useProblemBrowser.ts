@@ -126,12 +126,11 @@ export function useProblemBrowser(session: ProblemBrowserSession) {
     if (!detail || detail.collabOnly) {
       return 'opened';
     }
+    const siteSlug = detail.siteSlug ?? detail.slug;
     const code = session.code?.text.toString() ?? '';
-    const handoff = session.code
-      ? submitHandoffUrl(detail.slug, session.code.language, code)
-      : null;
+    const handoff = session.code ? submitHandoffUrl(siteSlug, session.code.language, code) : null;
     const copied = await copyToClipboard(code);
-    void Linking.openURL(handoff ?? problemPageUrl(detail.slug));
+    void Linking.openURL(handoff ?? problemPageUrl(siteSlug));
     if (handoff) {
       return 'sent';
     }

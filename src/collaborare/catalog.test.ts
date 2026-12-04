@@ -318,6 +318,40 @@ describe('problem API client', () => {
     expect(loaded.collabOnly).toBeUndefined();
   });
 
+  it('links a Collab problem to its collaborare.ro page when the site uses another slug', async () => {
+    const asked: string[] = [];
+    const fetchImpl = async (input: RequestInfo | URL) => {
+      const url = String(input);
+      const slug = new URL(url).searchParams.get('slug')?.replace(/^eq\./, '') ?? '';
+      asked.push(slug);
+      return new Response(
+        JSON.stringify([
+          {
+            slug,
+            title: 'Maximul prin divide et impera',
+            statement: 'Determină maximul.',
+            input_format: 'n și vectorul',
+            output_format: 'maximul',
+            constraints: '1 ≤ n ≤ 1000',
+            examples: [{ input: '3\n1 9 2\n', output: '9\n' }],
+          },
+        ]),
+        { status: 200 },
+      );
+    };
+    const loaded = await fetchProblemDetail({
+      signalingUrl: 'http://localhost:4000',
+      slug: 'rec-maxim-divide',
+      fetchImpl,
+      cache: memoryProblemCache(),
+    });
+    expect(asked).toEqual(['rec-maxim-dei']);
+    expect(loaded.slug).toBe('rec-maxim-divide');
+    expect(loaded.siteSlug).toBe('rec-maxim-dei');
+    expect(loaded.url).toBe('https://collaborare.ro/probleme/rec-maxim-dei');
+    expect(loaded.collabOnly).toBeUndefined();
+  });
+
   it('keeps a local statement when the public catalog has no such problem', async () => {
     const fetchImpl = async (input: RequestInfo | URL) => {
       const url = String(input);
