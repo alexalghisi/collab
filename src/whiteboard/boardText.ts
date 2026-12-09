@@ -44,8 +44,3 @@ export async function loadBoardText(
   known.set(id, text);
   return text;
 }
-
-export function pastePoint(count: number): { readonly x: number; readonly y: number } {
-  const step = (count % 6) * 0.05;
-  return { x: 0.22 + step, y: 0.2 + step };
-}

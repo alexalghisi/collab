@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { CODE_LANGUAGES, LANGUAGE_LABELS, type CodeLanguage } from '../../code/languages';
 import type { CodePresence } from '../../code/SharedCodeDocument';
@@ -14,6 +15,8 @@ export interface CodeControlsProps {
   onRun: () => void;
   running: boolean;
   editors: CodePresence[];
+  showStdin?: boolean;
+  trailing?: ReactNode;
 }
 
 /** Language, input and Run, shared by the editor on web and the viewer on native. */
@@ -26,6 +29,8 @@ export function CodeControls({
   onRun,
   running,
   editors,
+  showStdin = true,
+  trailing,
 }: CodeControlsProps) {
   const stdinHeight = stdinFieldHeight(stdin);
   return (
@@ -50,6 +55,8 @@ export function CodeControls({
             </Pressable>
           ))}
         </ScrollView>
+
+        {trailing}
 
         <Button
           label="Format"
@@ -81,17 +88,19 @@ export function CodeControls({
         </View>
       </View>
 
-      <TextInput
-        style={[styles.stdin, { height: stdinHeight }]}
-        value={stdin}
-        onChangeText={onStdinChange}
-        placeholder="Standard input (stdin)"
-        placeholderTextColor={colors.textSubtle}
-        multiline
-        scrollEnabled={stdinHeight >= STDIN_MAX_HEIGHT}
-        textAlignVertical="top"
-        accessibilityLabel="Standard input"
-      />
+      {showStdin && (
+        <TextInput
+          style={[styles.stdin, { height: stdinHeight }]}
+          value={stdin}
+          onChangeText={onStdinChange}
+          placeholder="Standard input (stdin)"
+          placeholderTextColor={colors.textSubtle}
+          multiline
+          scrollEnabled={stdinHeight >= STDIN_MAX_HEIGHT}
+          textAlignVertical="top"
+          accessibilityLabel="Standard input"
+        />
+      )}
     </View>
   );
 }

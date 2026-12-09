@@ -1,17 +1,33 @@
 import { timeoutSignal } from '../net/timeoutSignal';
+import {
+  COMPILER_EXPLORER_TIMEOUT_MS,
+  ExplorerUnavailableError,
+  explorerRuns,
+  runOnCompilerExplorer,
+} from './compilerExplorer';
 import type { CodeLanguage } from './languages';
 import { MAX_OUTPUT_BYTES, type ExecutionRequest, type ExecutionResult } from './execution';
 
 export const CLOUD_EXECUTE_URL = 'https://wandbox.org/api/compile.json';
 
-/** Compilers to try in order; a released C++ build first, because HEAD is slow to compile with. */
+/**
+ * Compilers to try in order; a released C++ build first, because HEAD is slow to compile with.
+ * Wandbox retires old patch releases, so each language names a second release to fall back to.
+ */
 const COMPILERS: Record<CodeLanguage, readonly [string, ...string[]]> = {
-  javascript: ['nodejs-20.17.0'],
+  javascript: ['nodejs-20.17.0', 'nodejs-18.20.4'],
   typescript: ['typescript-5.6.2'],
-  python: ['cpython-3.12.7'],
-  go: ['go-1.23.2'],
+  python: ['cpython-3.12.16', 'cpython-3.13.18'],
+  go: ['go-1.23.12', 'go-1.24.13'],
   cpp: ['gcc-13.2.0', 'gcc-head'],
 };
+
+/**
+ * Languages that go to Compiler Explorer before Wandbox. It answers in about a
+ * second, while Wandbox often fails to start a container when it is busy.
+ * Go stays on Wandbox first: Compiler Explorer takes over twenty seconds to build it.
+ */
+const EXPLORER_FIRST: ReadonlySet<CodeLanguage> = new Set(['cpp', 'python']);
 
 const ATTEMPT_TIMEOUT_MS = 30_000;
 /** A try that times out costs the whole wait, so only one more follows it. */
@@ -21,7 +37,9 @@ const MAX_ATTEMPTS = 3;
 const RETRY_DELAYS_MS = [400, 1_200] as const;
 /** Longest one run can take here; callers waiting on this service must allow for it. */
 export const CLOUD_EXECUTE_BUDGET_MS =
-  MAX_TIMEOUTS * ATTEMPT_TIMEOUT_MS + RETRY_DELAYS_MS.reduce((total, delay) => total + delay, 0);
+  COMPILER_EXPLORER_TIMEOUT_MS +
+  MAX_TIMEOUTS * ATTEMPT_TIMEOUT_MS +
+  RETRY_DELAYS_MS.reduce((total, delay) => total + delay, 0);
 
 interface CloudResponse {
   readonly status?: string;
@@ -31,6 +49,7 @@ interface CloudResponse {
   readonly program_error?: string;
   readonly compiler_error?: string;
   readonly compiler_output?: string;
+  readonly compiler_message?: string;
 }
 
 export interface CloudExecution {
@@ -56,6 +75,24 @@ class RetryableError extends Error {
   ) {
     super(message, { cause });
   }
+}
+
+class UnknownCompilerError extends Error {}
+
+/**
+ * Wandbox answers 200 with exit status 126 when it cannot start a container for
+ * the program; the program never ran, so this is an outage, not the user's error.
+ */
+const CONTAINER_FAILURE = /OCI runtime error|Resource temporarily unavailable/;
+
+function isContainerFailure(payload: CloudResponse): boolean {
+  const text = [
+    payload.compiler_error,
+    payload.compiler_message,
+    payload.program_error,
+    payload.program_message,
+  ].join('\n');
+  return !payload.program_output && CONTAINER_FAILURE.test(text);
 }
 
 /** Statuses a public compiler answers with when it is overloaded, not when the request is wrong. */
@@ -91,6 +128,15 @@ async function compileOnce(
   } catch (cause) {
     throw reachError(cause);
   }
+  if (response.status >= 500) {
+    const text = await response
+      .clone()
+      .text()
+      .catch(() => '');
+    if (/Unknown compiler/i.test(text)) {
+      throw new UnknownCompilerError(`the cloud sandbox no longer has ${compiler}`);
+    }
+  }
   if (isBusyStatus(response.status)) {
     throw new RetryableError(
       `the cloud sandbox is busy (it answered ${response.status}). Press Run again.`,
@@ -117,6 +163,12 @@ async function compileOnce(
       false,
     );
   }
+  if (isContainerFailure(payload as CloudResponse)) {
+    throw new RetryableError(
+      'the cloud sandbox is busy (it could not start the program). Press Run again.',
+      false,
+    );
+  }
   return payload as CloudResponse;
 }
 
@@ -129,7 +181,7 @@ async function compileWithRetry(
   fetchImpl: typeof fetch,
   wait: RetryWait,
 ): Promise<CloudResponse> {
-  const compilers = COMPILERS[request.language];
+  let compilers: readonly string[] = COMPILERS[request.language];
   let timeouts = 0;
   for (let attempt = 0; ; attempt += 1) {
     const backup = timeouts > 0 || attempt === MAX_ATTEMPTS - 1;
@@ -137,6 +189,11 @@ async function compileWithRetry(
     try {
       return await compileOnce(request, compiler, fetchImpl);
     } catch (error) {
+      if (error instanceof UnknownCompilerError && compilers.length > 1) {
+        compilers = compilers.filter((name) => name !== compiler);
+        attempt -= 1;
+        continue;
+      }
       if (!(error instanceof RetryableError)) {
         throw error;
       }
@@ -163,10 +220,10 @@ function compileFailure(payload: CloudResponse, exitCode: number | null): string
     : null;
 }
 
-export async function executeInCloud(
+async function executeOnWandbox(
   request: ExecutionRequest,
-  fetchImpl: typeof fetch = fetch,
-  wait: RetryWait = jitteredWait,
+  fetchImpl: typeof fetch,
+  wait: RetryWait,
 ): Promise<CloudExecution> {
   const payload = await compileWithRetry(request, fetchImpl, wait);
   const stdout = (payload.program_output || payload.program_message || '').slice(
@@ -188,4 +245,51 @@ export async function executeInCloud(
     stderr,
     compileError: compileFailure(payload, exitCode),
   };
+}
+
+async function executeOnExplorer(
+  request: ExecutionRequest,
+  fetchImpl: typeof fetch,
+): Promise<CloudExecution> {
+  const run = await runOnCompilerExplorer(request, fetchImpl);
+  return {
+    result: { exitCode: run.exitCode, timedOut: run.timedOut, files: [] },
+    stdout: run.stdout,
+    stderr: run.stderr,
+    compileError: run.compileError,
+  };
+}
+
+/**
+ * Runs a program on a public compiler. Compiler Explorer cannot place sidecar
+ * files next to the program, so a run with files only goes to Wandbox.
+ */
+export async function executeInCloud(
+  request: ExecutionRequest,
+  fetchImpl: typeof fetch = fetch,
+  wait: RetryWait = jitteredWait,
+): Promise<CloudExecution> {
+  const explorer = request.files.length === 0 && explorerRuns(request.language);
+  if (explorer && EXPLORER_FIRST.has(request.language)) {
+    try {
+      return await executeOnExplorer(request, fetchImpl);
+    } catch (error) {
+      if (!(error instanceof ExplorerUnavailableError)) {
+        throw error;
+      }
+    }
+    return executeOnWandbox(request, fetchImpl, wait);
+  }
+  try {
+    return await executeOnWandbox(request, fetchImpl, wait);
+  } catch (error) {
+    if (!explorer || !(error instanceof RetryableError)) {
+      throw error;
+    }
+    try {
+      return await executeOnExplorer(request, fetchImpl);
+    } catch {
+      throw error;
+    }
+  }
 }

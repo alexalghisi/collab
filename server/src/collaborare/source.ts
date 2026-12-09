@@ -4,7 +4,12 @@ import {
   summaryFromRow,
   type CatalogRow,
 } from '../../../src/collaborare/map';
-import { PUBLIC_CATALOG_KEY, PUBLIC_CATALOG_URL } from '../../../src/collaborare/publicCatalog';
+import {
+  PUBLIC_CATALOG_KEY,
+  PUBLIC_CATALOG_SCHEMA,
+  PUBLIC_CATALOG_URL,
+  publicCatalogHeaders,
+} from '../../../src/collaborare/publicCatalog';
 import type { ProblemDetail, ProblemSummary } from '../../../src/collaborare/types';
 
 /** Public catalog the collaborare.ro site itself reads. Not a service-role key. */
@@ -30,6 +35,7 @@ interface SourceOptions {
   readonly ttlMs?: number;
   readonly url?: string;
   readonly key?: string;
+  readonly schema?: string;
   /** Rows kept in this repo and served after the public catalog's own. */
   readonly localRows?: readonly CatalogRow[];
 }
@@ -40,6 +46,10 @@ function catalogBase(): string {
 
 function catalogKey(): string {
   return process.env.COLLABORARE_SUPABASE_KEY ?? DEFAULT_CATALOG_KEY;
+}
+
+function catalogSchema(): string {
+  return process.env.COLLABORARE_SUPABASE_SCHEMA ?? PUBLIC_CATALOG_SCHEMA;
 }
 
 async function readRows(response: Response): Promise<CatalogRow[]> {
@@ -59,6 +69,7 @@ export function createProblemCatalog(options: SourceOptions = {}): ProblemCatalo
   const ttlMs = options.ttlMs ?? CATALOG_TTL_MS;
   const base = (options.url ?? catalogBase()).replace(/\/$/, '');
   const key = options.key ?? catalogKey();
+  const schema = options.schema ?? catalogSchema();
   const localRows = options.localRows ?? [];
   let listCache: {
     readonly at: number;
@@ -71,11 +82,7 @@ export function createProblemCatalog(options: SourceOptions = {}): ProblemCatalo
     { readonly at: number; readonly problem: ProblemDetail | null }
   >();
 
-  const headers = {
-    apikey: key,
-    authorization: `Bearer ${key}`,
-    accept: 'application/json',
-  };
+  const headers = publicCatalogHeaders(key, schema);
 
   const loadList = async (): Promise<{ fetchedAt: string; problems: ProblemSummary[] }> => {
     const cached = listCache;

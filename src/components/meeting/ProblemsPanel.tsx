@@ -13,7 +13,12 @@ import {
 } from 'react-native';
 import type { ExampleVerdict } from '../../collaborare/examples';
 import { CATEGORY_OLYMPIAD, formatMemoryLimit, formatTimeLimit } from '../../collaborare/filter';
-import { parseStatement, type StatementSpan } from '../../collaborare/markdown';
+import { exampleBars, explanationBlocks } from '../../collaborare/exampleView';
+import {
+  parseStatement,
+  type StatementBlock,
+  type StatementSpan,
+} from '../../collaborare/markdown';
 import {
   COLLABORARE_SITE,
   problemPageUrl,
@@ -27,6 +32,8 @@ const webSampleText =
   Platform.OS === 'web'
     ? ({ whiteSpace: 'pre-wrap' } as unknown as NonNullable<Text['props']['style']>)
     : null;
+
+const ACCENT = '#facc15';
 
 const SUBMIT_HINT =
   'Opens this problem on collaborare.ro with your code already in its editor and submits it there.';
@@ -135,7 +142,7 @@ export function ProblemsPanel(props: ProblemsPanelProps) {
     return () => window.removeEventListener('keydown', onKey);
   }, [onNext, onPrev]);
 
-  const page = slug ? problemPageUrl(slug) : COLLABORARE_SITE;
+  const page = slug ? problemPageUrl(detail?.siteSlug ?? slug) : COLLABORARE_SITE;
   const collabOnly = detail?.collabOnly === true;
   const titleFor = (item: string): string =>
     problems.find((problem) => problem.slug === item)?.title ??
@@ -303,6 +310,9 @@ export function ProblemsPanel(props: ProblemsPanelProps) {
               {detail.title}
             </Text>
             <Text style={styles.meta}>{limitLine(detail)}</Text>
+            <Text style={styles.statementHeading} accessibilityRole="header" aria-level={3}>
+              Cerință
+            </Text>
             <Statement source={detail.statement} />
             {detail.images.map((image) => (
               <Image
@@ -354,8 +364,12 @@ export function ProblemsPanel(props: ProblemsPanelProps) {
                   <SampleData label="Date de intrare (tastatură)" value={example.input} />
                   <SampleData label="Date de ieșire (ecran)" value={example.output} />
                 </View>
+                <Drawing input={example.input} />
                 {example.explanation ? (
-                  <Text style={styles.note}>{example.explanation}</Text>
+                  <View style={styles.explanation}>
+                    <Text style={styles.explanationTitle}>Explicație</Text>
+                    <Blocks blocks={explanationBlocks(example.explanation)} tight />
+                  </View>
                 ) : null}
                 {verdicts[index] && (
                   <View accessibilityLabel={`Example ${index + 1} verdict`}>
@@ -370,6 +384,7 @@ export function ProblemsPanel(props: ProblemsPanelProps) {
                 )}
               </View>
             ))}
+            {detail.hint !== '' && <HintToggle hint={detail.hint} key={detail.slug} />}
             {history.length > 1 && (
               <View style={styles.history}>
                 <Text style={styles.exampleTitle}>Opened in this session</Text>
@@ -499,12 +514,16 @@ function Spans({ spans }: { spans: readonly StatementSpan[] }) {
 
 /** A statement in collaborare.ro's Markdown subset: headings, paragraphs, bullets, code. */
 function Statement({ source }: { source: string }) {
+  return <Blocks blocks={parseStatement(source)} />;
+}
+
+function Blocks({ blocks, tight }: { blocks: readonly StatementBlock[]; tight?: boolean }) {
   return (
     <View>
-      {parseStatement(source).map((block, index) => {
+      {blocks.map((block, index) => {
         if (block.kind === 'code') {
           return (
-            <View key={index} style={styles.sampleBox}>
+            <View key={index} style={[styles.sampleBox, tight && styles.explanationCode]}>
               <Text style={[styles.sampleCode, webSampleText]} selectable>
                 {block.text.replace(/\n$/, '')}
               </Text>
@@ -524,12 +543,60 @@ function Statement({ source }: { source: string }) {
           );
         }
         return (
-          <Text key={index} style={styles.statement}>
+          <Text key={index} style={tight ? styles.explanationLine : styles.statement}>
             {block.kind === 'bullet' ? '•  ' : null}
             <Spans spans={block.spans} />
           </Text>
         );
       })}
+    </View>
+  );
+}
+
+const DRAWING_HEIGHT = 64;
+
+/** The "Desen" bar drawing collaborare.ro shows for an array example. */
+function Drawing({ input }: { input: string }) {
+  const bars = exampleBars(input);
+  if (bars.length === 0) {
+    return null;
+  }
+  const largest = Math.max(1, ...bars.map((bar) => Math.abs(bar.value)));
+  return (
+    <View style={styles.drawing} accessibilityLabel="Example drawing">
+      <Text style={styles.drawingTitle}>Desen</Text>
+      <View style={styles.drawingBars}>
+        {bars.map((bar) => (
+          <View key={bar.position} style={styles.drawingColumn}>
+            <Text style={styles.drawingValue}>{bar.value}</Text>
+            <View
+              style={[
+                styles.drawingBar,
+                { height: Math.max(4, (Math.abs(bar.value) / largest) * DRAWING_HEIGHT) },
+              ]}
+            />
+            <Text style={styles.drawingIndex}>{bar.position}</Text>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+function HintToggle({ hint }: { hint: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <View style={styles.hint}>
+      <Pressable
+        onPress={() => setOpen((value) => !value)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+      >
+        <Text style={styles.hintToggle}>
+          {open ? '▾ Ascunde indicația de rezolvare' : '▸ Arată indicația de rezolvare'}
+        </Text>
+      </Pressable>
+      {open && <Statement source={hint} />}
     </View>
   );
 }
@@ -797,6 +864,83 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     fontFamily: 'monospace',
     fontSize: 11,
+  },
+  explanation: {
+    borderLeftWidth: 3,
+    borderLeftColor: ACCENT,
+    borderRadius: 6,
+    backgroundColor: '#1e3a8a',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    gap: 2,
+  },
+  explanationTitle: {
+    color: ACCENT,
+    fontFamily: 'monospace',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  explanationLine: {
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: '600',
+    lineHeight: 19,
+  },
+  explanationCode: {
+    marginTop: 6,
+  },
+  drawing: {
+    borderWidth: 1,
+    borderColor: '#3b5bdb',
+    borderRadius: 6,
+    backgroundColor: '#1e2a5e',
+    padding: 8,
+    gap: 4,
+  },
+  drawingTitle: {
+    color: colors.textMuted,
+    fontFamily: 'monospace',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  drawingBars: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    gap: 6,
+    paddingTop: 4,
+  },
+  drawingColumn: {
+    alignItems: 'center',
+    gap: 2,
+  },
+  drawingValue: {
+    color: colors.text,
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  drawingBar: {
+    width: 18,
+    borderRadius: 2,
+    backgroundColor: ACCENT,
+  },
+  drawingIndex: {
+    color: colors.textMuted,
+    fontSize: 9,
+  },
+  hint: {
+    marginTop: 14,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: '#3b5bdb',
+    borderRadius: 6,
+    padding: 10,
+  },
+  hintToggle: {
+    color: ACCENT,
+    fontFamily: 'monospace',
+    fontSize: 12,
+    fontWeight: '700',
   },
   sampleBox: {
     borderWidth: 1,

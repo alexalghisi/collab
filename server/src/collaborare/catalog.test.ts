@@ -6,6 +6,11 @@ import express from 'express';
 import { afterEach, describe, expect, it } from 'vitest';
 import { problemsCors } from './cors';
 import { problemsRouter } from './router';
+import {
+  PUBLIC_CATALOG_KEY,
+  PUBLIC_CATALOG_SCHEMA,
+  PUBLIC_CATALOG_URL,
+} from '../../../src/collaborare/publicCatalog';
 import { CATALOG_PAGE_SIZE, createProblemCatalog, type ProblemCatalog } from './source';
 
 const summaryRow = {
@@ -70,6 +75,25 @@ describe('catalog source', () => {
     expect(detail?.url).toBe('https://collaborare.ro/probleme/bucati');
     expect(calls).toBe(2);
     expect(await catalog.detail('Not A Slug')).toBeNull();
+  });
+
+  it('reads the collaborare schema of the shared database with its publishable key', async () => {
+    const seen: { url: string; headers: Headers }[] = [];
+    const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit) => {
+      seen.push({ url: String(input), headers: new Headers(init?.headers) });
+      return new Response(JSON.stringify([]), { status: 200 });
+    };
+    const catalog = createProblemCatalog({ fetchImpl: fetchImpl as typeof fetch });
+
+    await catalog.list();
+    await catalog.detail('ant3-interschimba-min-max');
+
+    expect(seen).toHaveLength(2);
+    for (const request of seen) {
+      expect(new URL(request.url).origin).toBe(PUBLIC_CATALOG_URL);
+      expect(request.headers.get('accept-profile')).toBe(PUBLIC_CATALOG_SCHEMA);
+      expect(request.headers.get('apikey')).toBe(PUBLIC_CATALOG_KEY);
+    }
   });
 
   it('reads every page of a catalog larger than one response', async () => {

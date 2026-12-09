@@ -1,11 +1,21 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BoardFile } from '../../signaling/events';
 import { forgetBoardText, rememberBoardText } from '../../whiteboard/boardText';
 import { BoardFilePreview } from './BoardFilePreview';
 
-vi.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
+vi.mock('@expo/vector-icons', () => ({ Ionicons: () => null, MaterialCommunityIcons: () => null }));
+
+const frame = {
+  page: { width: 1000, height: 562 },
+  selected: false,
+  interactive: true,
+  frozen: false,
+  onSelect: vi.fn(),
+  onChange: vi.fn(),
+  onDragState: vi.fn(),
+};
 
 beforeEach(forgetBoardText);
 afterEach(cleanup);
@@ -29,7 +39,7 @@ describe('BoardFilePreview', () => {
     render(
       <BoardFilePreview
         item={item('text/plain', 'Pasted text.txt')}
-        owned
+        {...frame}
         onOpen={vi.fn()}
         onRemove={vi.fn()}
       />,
@@ -47,7 +57,7 @@ describe('BoardFilePreview', () => {
     render(
       <BoardFilePreview
         item={item('text/plain', 'notes.txt')}
-        owned={false}
+        {...frame}
         onOpen={vi.fn()}
         onRemove={vi.fn()}
       />,
@@ -61,12 +71,31 @@ describe('BoardFilePreview', () => {
     render(
       <BoardFilePreview
         item={item('application/zip', 'archive.zip')}
-        owned={false}
+        {...frame}
         onOpen={vi.fn()}
         onRemove={vi.fn()}
       />,
     );
 
     expect(screen.getByText('archive.zip')).toBeTruthy();
+  });
+
+  it('offers open and remove once the file is selected', () => {
+    const onRemove = vi.fn();
+    render(
+      <BoardFilePreview
+        item={item('application/zip', 'archive.zip')}
+        {...frame}
+        selected
+        onOpen={vi.fn()}
+        onRemove={onRemove}
+      />,
+    );
+
+    fireEvent.click(screen.getByLabelText('Remove archive.zip'));
+
+    expect(onRemove).toHaveBeenCalledWith('board-1');
+    expect(screen.getByLabelText('Open archive.zip')).toBeTruthy();
+    expect(screen.getByLabelText('Resize archive.zip')).toBeTruthy();
   });
 });

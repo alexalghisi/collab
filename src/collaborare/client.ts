@@ -1,8 +1,14 @@
 import { fetchPublicProblem } from './publicCatalog';
-import type { ProblemDetail, ProblemListPayload, ProblemSummary } from './types';
+import { siteSlugFor } from './siteSlugs';
+import {
+  problemPageUrl,
+  type ProblemDetail,
+  type ProblemListPayload,
+  type ProblemSummary,
+} from './types';
 
 /** Bumped when a cached statement could disagree with the public catalog. */
-export const PROBLEM_LIST_CACHE_KEY = 'collab.problems.list.v4';
+export const PROBLEM_LIST_CACHE_KEY = 'collab.problems.list.v5';
 export const PROBLEM_LIST_TTL_MS = 10 * 60 * 1000;
 
 export interface ProblemCache {
@@ -173,7 +179,12 @@ export async function fetchProblemDetail(options: {
     let body: ProblemDetail | null = null;
     let missingOnSite = false;
     try {
-      body = await fetchPublicProblem(options.slug, fetchImpl);
+      const siteSlug = siteSlugFor(options.slug);
+      const published = await fetchPublicProblem(siteSlug, fetchImpl);
+      body =
+        published && siteSlug !== options.slug
+          ? { ...published, slug: options.slug, siteSlug, url: problemPageUrl(siteSlug) }
+          : published;
       missingOnSite = body === null;
     } catch {
       body = null;

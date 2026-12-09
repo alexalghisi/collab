@@ -1,10 +1,14 @@
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import type { CodeRun } from '../../hooks/useCollabSession';
 import { LANGUAGE_LABELS } from '../../code/languages';
 import { colors } from '../../theme';
 
 export interface CodeOutputProps {
   runs: CodeRun[];
+  fill?: boolean;
+  fontSize?: number;
+  onClear?: () => void;
 }
 
 function statusOf(run: CodeRun): { text: string; color: string } {
@@ -22,33 +26,72 @@ function statusOf(run: CodeRun): { text: string; color: string } {
     : { text: `exit ${run.exitCode}`, color: colors.warning };
 }
 
-/** The latest run only: who started it, the input they used, and that run's output. */
-export function CodeOutput({ runs }: CodeOutputProps) {
+export function CodeOutput({ runs, fill = false, fontSize = 12, onClear }: CodeOutputProps) {
   const run = runs.at(-1);
   if (!run) {
     return (
-      <View style={styles.empty}>
+      <View style={[styles.empty, fill && styles.fill]}>
+        {fill && <Text style={styles.title}>Output</Text>}
         <Text style={styles.emptyText}>Output from Run appears here for everyone.</Text>
       </View>
     );
   }
 
   const status = statusOf(run);
+  const mono = { fontSize, lineHeight: Math.round(fontSize * 1.45) };
+  const body = (
+    <>
+      <Text style={styles.streamLabel}>input</Text>
+      <Text style={[styles.stdout, mono]} selectable>
+        {run.stdin === '' ? '(none)' : run.stdin}
+      </Text>
+      {fill && <Text style={styles.streamLabel}>output</Text>}
+      {run.stdout !== '' && (
+        <Text style={[styles.stdout, mono]} selectable>
+          {run.stdout}
+        </Text>
+      )}
+      {run.stderr !== '' && (
+        <Text style={[styles.stderr, mono]} selectable>
+          {run.stderr}
+        </Text>
+      )}
+      {run.files.length > 0 && (
+        <Text style={[styles.files, mono]}>
+          wrote {run.files.map((file) => file.name).join(', ')}
+        </Text>
+      )}
+    </>
+  );
+
   return (
-    <View style={styles.console}>
-      <View style={styles.header}>
-        <Text style={styles.author}>
+    <View style={fill ? styles.fill : styles.console}>
+      <View style={[styles.header, fill && styles.headerFill]}>
+        {fill && <Text style={styles.title}>Output</Text>}
+        <Text style={styles.author} numberOfLines={1}>
           {run.byDisplayName} · {LANGUAGE_LABELS[run.language]}
         </Text>
         {run.running && <ActivityIndicator size="small" color={colors.textMuted} />}
-        <Text style={[styles.status, { color: status.color }]}>{status.text}</Text>
+        <Text style={[styles.status, { color: status.color }]} numberOfLines={1}>
+          {status.text}
+        </Text>
+        {onClear && (
+          <Pressable
+            style={styles.clear}
+            onPress={onClear}
+            accessibilityRole="button"
+            accessibilityLabel="Clear output"
+          >
+            <Ionicons name="trash-outline" size={15} color={colors.textMuted} />
+          </Pressable>
+        )}
       </View>
-      <Text style={styles.streamLabel}>input</Text>
-      <Text style={styles.stdout}>{run.stdin === '' ? '(none)' : run.stdin}</Text>
-      {run.stdout !== '' && <Text style={styles.stdout}>{run.stdout}</Text>}
-      {run.stderr !== '' && <Text style={styles.stderr}>{run.stderr}</Text>}
-      {run.files.length > 0 && (
-        <Text style={styles.files}>wrote {run.files.map((file) => file.name).join(', ')}</Text>
+      {fill ? (
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+          {body}
+        </ScrollView>
+      ) : (
+        body
       )}
     </View>
   );
@@ -57,6 +100,7 @@ export function CodeOutput({ runs }: CodeOutputProps) {
 const styles = StyleSheet.create({
   empty: {
     padding: 12,
+    gap: 6,
     borderTopWidth: 1,
     borderTopColor: colors.border,
     backgroundColor: colors.surface,
@@ -64,6 +108,12 @@ const styles = StyleSheet.create({
   emptyText: {
     color: colors.textSubtle,
     fontSize: 12,
+  },
+  fill: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 0,
+    backgroundColor: colors.surface,
   },
   console: {
     flexShrink: 0,
@@ -81,13 +131,44 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
+  headerFill: {
+    minHeight: 34,
+    paddingHorizontal: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  title: {
+    color: colors.textMuted,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+  },
   author: {
+    flexShrink: 1,
     color: colors.text,
     fontSize: 12,
     fontWeight: '700',
   },
   status: {
+    flexShrink: 1,
     fontSize: 12,
+  },
+  clear: {
+    marginLeft: 'auto',
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surfaceRaised,
+  },
+  scroll: {
+    flex: 1,
+  },
+  scrollContent: {
+    padding: 12,
+    gap: 4,
   },
   streamLabel: {
     color: colors.textSubtle,
@@ -98,16 +179,13 @@ const styles = StyleSheet.create({
   stdout: {
     color: colors.text,
     fontFamily: 'monospace',
-    fontSize: 12,
   },
   stderr: {
     color: colors.danger,
     fontFamily: 'monospace',
-    fontSize: 12,
   },
   files: {
     color: colors.success,
     fontFamily: 'monospace',
-    fontSize: 12,
   },
 });

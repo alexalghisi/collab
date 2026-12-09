@@ -136,7 +136,7 @@ test('text pasted on the whiteboard is rendered for everyone', async ({ browser 
   const { host, guest } = await inCall(browser);
 
   await host.getByRole('button', { name: 'Whiteboard', exact: true }).click();
-  await expect(guest.getByText('Paste text or drop a file')).toBeVisible();
+  await expect(guest.getByLabel('Drawing area')).toBeVisible();
 
   await guest.evaluate(() => {
     const data = new DataTransfer();
