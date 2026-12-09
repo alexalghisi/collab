@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseActions } from './types';
-import { splitAnswer } from './providers';
+import { providerFromEnv, splitAnswer } from './providers';
 
 describe('parseActions', () => {
   it('keeps a valid list and drops a malformed one', () => {
@@ -30,5 +30,25 @@ describe('splitAnswer', () => {
 
   it('treats a missing marker as a plain answer', () => {
     expect(splitAnswer('Just a recap.')).toEqual({ text: 'Just a recap.', actions: [] });
+  });
+});
+
+describe('providerFromEnv', () => {
+  it('prefers the named provider when its key is set', () => {
+    expect(
+      providerFromEnv({
+        ASSISTANT_PROVIDER: 'google',
+        OPENAI_API_KEY: 'o',
+        GOOGLE_GENERATIVE_AI_API_KEY: 'g',
+      }),
+    ).toEqual({ provider: 'google', apiKey: 'g' });
+  });
+
+  it('falls back to the first key present and to null without any', () => {
+    expect(providerFromEnv({ ANTHROPIC_API_KEY: ' a ' })).toEqual({
+      provider: 'anthropic',
+      apiKey: 'a',
+    });
+    expect(providerFromEnv({})).toBeNull();
   });
 });
