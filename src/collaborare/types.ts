@@ -14,6 +14,8 @@ export interface ProblemSummary {
   readonly olympGrade: number | null;
   readonly olympLevel: string | null;
   readonly collabOnly?: boolean;
+  /** Slug of the same problem on collaborare.ro, when it differs from `slug`. */
+  readonly siteSlug?: string;
 }
 
 export interface ProblemExample {
