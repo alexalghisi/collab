@@ -10,6 +10,8 @@ export const MIN_CONSOLE_HEIGHT = 96;
 export const MIN_EDITOR_HEIGHT = 140;
 export const MIN_CONSOLE_PANE_WIDTH = 140;
 export const STACKED_CONSOLE_WIDTH = 520;
+/** A code panel this short gives a smaller share to the input and output. */
+export const SHORT_PANEL_HEIGHT = 520;
 
 function bounded(value: number, min: number, max: number): number {
   return Math.round(Math.min(Math.max(min, max), Math.max(min, value)));
@@ -34,7 +36,8 @@ export function clampSidePanelWidth(requested: number | null, windowWidth: numbe
 
 export function clampConsoleHeight(requested: number | null, panelHeight: number): number {
   const max = Math.max(MIN_CONSOLE_HEIGHT, panelHeight - MIN_EDITOR_HEIGHT);
-  const wanted = requested ?? Math.min(DEFAULT_CONSOLE_HEIGHT, panelHeight * 0.34);
+  const share = panelHeight < SHORT_PANEL_HEIGHT ? 0.28 : 0.34;
+  const wanted = requested ?? Math.min(DEFAULT_CONSOLE_HEIGHT, panelHeight * share);
   return bounded(wanted, MIN_CONSOLE_HEIGHT, max);
 }
 
