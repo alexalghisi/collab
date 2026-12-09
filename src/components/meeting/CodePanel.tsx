@@ -48,7 +48,8 @@ function ensureCursorStyles(editors: CodePresence[]): void {
 }
 
 /** Below this the file list would squeeze the code, so it becomes a toggle. */
-const NARROW_EDITOR_WIDTH = 560;
+/** Below this the file list opens on demand, so an old laptop keeps its width for code. */
+const NARROW_EDITOR_WIDTH = 720;
 
 /** The shared editor: Monaco bound to the room's document, cursors and all. */
 export function CodePanel({
