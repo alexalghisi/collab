@@ -32,30 +32,65 @@ export function createSdkModel(provider: AssistantProvider, apiKey: string): Ass
   };
 }
 
-export function createSdkModelFromEnv(env: NodeJS.ProcessEnv = process.env): AssistantModel | null {
+/** The provider and key the server is configured with, preferring ASSISTANT_PROVIDER. */
+export function providerFromEnv(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): { provider: AssistantProvider; apiKey: string } | null {
+  const keys: Record<AssistantProvider, string | undefined> = {
+    openai: env.OPENAI_API_KEY?.trim(),
+    anthropic: env.ANTHROPIC_API_KEY?.trim(),
+    google: env.GOOGLE_GENERATIVE_AI_API_KEY?.trim(),
+  };
   const named = (env.ASSISTANT_PROVIDER ?? '').trim() as AssistantProvider | '';
-  const openai = env.OPENAI_API_KEY?.trim();
-  const anthropic = env.ANTHROPIC_API_KEY?.trim();
-  const google = env.GOOGLE_GENERATIVE_AI_API_KEY?.trim();
-  if (named === 'openai' && openai) {
-    return createSdkModel('openai', openai);
+  if (named && keys[named]) {
+    return { provider: named, apiKey: keys[named] as string };
   }
-  if (named === 'anthropic' && anthropic) {
-    return createSdkModel('anthropic', anthropic);
-  }
-  if (named === 'google' && google) {
-    return createSdkModel('google', google);
-  }
-  if (openai) {
-    return createSdkModel('openai', openai);
-  }
-  if (anthropic) {
-    return createSdkModel('anthropic', anthropic);
-  }
-  if (google) {
-    return createSdkModel('google', google);
+  for (const provider of ['openai', 'anthropic', 'google'] as const) {
+    const apiKey = keys[provider];
+    if (apiKey) {
+      return { provider, apiKey };
+    }
   }
   return null;
+}
+
+export function createSdkModelFromEnv(env: NodeJS.ProcessEnv = process.env): AssistantModel | null {
+  const picked = providerFromEnv(env);
+  return picked ? createSdkModel(picked.provider, picked.apiKey) : null;
+}
+
+/** A short, fast completion: system prompt in, one answer out. */
+export type QuickTextModel = (system: string, prompt: string) => Promise<string>;
+
+export function createQuickTextModelFromEnv(
+  env: NodeJS.ProcessEnv = process.env,
+): QuickTextModel | null {
+  const picked = providerFromEnv(env);
+  if (!picked) {
+    return null;
+  }
+  const model = quickModel(picked.provider, picked.apiKey);
+  return async (system, prompt) => {
+    const result = await generateText({
+      model,
+      system,
+      prompt,
+      maxOutputTokens: 60,
+      temperature: 0.2,
+    });
+    return result.text;
+  };
+}
+
+function quickModel(provider: AssistantProvider, apiKey: string) {
+  switch (provider) {
+    case 'anthropic':
+      return createAnthropic({ apiKey })('claude-haiku-4-5');
+    case 'google':
+      return createGoogleGenerativeAI({ apiKey })('gemini-flash-latest');
+    default:
+      return createOpenAI({ apiKey })('gpt-4o-mini');
+  }
 }
 
 function languageModel(provider: AssistantProvider, apiKey: string) {
