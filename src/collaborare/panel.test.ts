@@ -204,7 +204,7 @@ describe('problem sync', () => {
 });
 
 describe('problem panel layout', () => {
-  it('clamps the column and treats 768 as a tab', () => {
+  it('clamps the column and treats an 800px laptop as a tab', () => {
     expect(clampPanelWidth(900, 1000)).toBe(600);
     expect(clampPanelWidth(10, 1000)).toBe(280);
     expect(clampPanelWidth(Number.NaN, 400)).toBe(240);
@@ -215,8 +215,10 @@ describe('problem panel layout', () => {
     // A tablet keeps most of its width for the editor until the column is dragged.
     expect(readPanelWidth(null, 820)).toBe(344);
     expect(isCompactProblemLayout(768)).toBe(true);
+    expect(isCompactProblemLayout(800)).toBe(true);
+    expect(isCompactProblemLayout(860)).toBe(true);
     expect(isCompactProblemLayout(360)).toBe(true);
-    expect(isCompactProblemLayout(769)).toBe(false);
+    expect(isCompactProblemLayout(861)).toBe(false);
   });
 });
 

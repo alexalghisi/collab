@@ -31,8 +31,9 @@ describe('code console size', () => {
     expect(clampConsoleHeight(10, 600)).toBe(96);
   });
 
-  it('starts at a third of a short panel', () => {
-    expect(clampConsoleHeight(null, 400)).toBe(136);
+  it('starts smaller on a short panel so the editor keeps its lines', () => {
+    expect(clampConsoleHeight(null, 400)).toBe(112);
+    expect(clampConsoleHeight(null, 600)).toBe(204);
     expect(clampConsoleHeight(null, 1000)).toBe(220);
   });
 

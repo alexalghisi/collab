@@ -30,7 +30,15 @@ import { ChatPanel } from './ChatPanel';
 import { DevicePanel } from './DevicePanel';
 import { FilesPanel } from './FilesPanel';
 import { InvitePanel } from './InvitePanel';
-import { codeFillsScreen, isCompactCall, stripTileWidth, toolbarIsDense } from './callLayout';
+import {
+  codeFillsScreen,
+  isCompactCall,
+  isShortCall,
+  sidePanelFitsBesideCode,
+  stripTileWidth,
+  toolbarIsDense,
+  toolbarWraps,
+} from './callLayout';
 import { CodePanel } from './CodePanel';
 import { DraggablePip } from './DraggablePip';
 import { FloatingWindow } from './FloatingWindow';
@@ -70,6 +78,8 @@ const TOOLBAR_BUTTONS = 14;
 const TILE_AREA_GUTTER = 24;
 /** Share of a phone's width for a presented screen floating over the editor. */
 const SHARE_PIP_WIDTH_SHARE = 0.7;
+/** On a laptop the floating shared screen stays small enough to code beside. */
+const SHARE_PIP_MAX_WIDTH = 520;
 const CAN_SHARE_SCREEN = Platform.OS === 'web';
 const NOTICE_MS = 6000;
 
@@ -144,6 +154,8 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
 
   const stage: Stage = session.settings.stage;
   const wide = width >= WIDE_LAYOUT_MIN_WIDTH;
+  const short = isShortCall(height);
+  const wrapToolbar = toolbarWraps(width, height);
   const sideWidth = clampSidePanelWidth(sideSize, width);
   const sideSpace = wide && panel ? sideWidth + RESIZE_HANDLE_SIZE : 0;
   const compactProblems = isCompactProblemLayout(width - sideSpace);
@@ -151,7 +163,7 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
   const widthRef = useRef(width);
   widthRef.current = width;
   const compact = isCompactCall(width);
-  const fullCode = codeFillsScreen(width, stage);
+  const fullCode = codeFillsScreen(width, stage, height);
   const showExtraTools = !compact || moreOpen;
   const gridWidth = width - sideSpace;
   const tileCount = session.participants.length + 1;
@@ -190,6 +202,14 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
     setPanel((current) => (current === next ? null : next));
   };
 
+  // On a laptop the code and the problem need the whole width: the side panel
+  // steps aside when the code opens and comes back with the Invite or Chat button.
+  useEffect(() => {
+    if (stage === 'code' && !sidePanelFitsBesideCode(widthRef.current)) {
+      setPanel(null);
+    }
+  }, [stage]);
+
   const toggleStage = (next: Exclude<Stage, 'grid'>): void => {
     session.updateSettings({ stage: stage === next ? 'grid' : next });
   };
@@ -208,10 +228,11 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
   const shareGridWidth = sharedScreenWidth(stageWidth, height, SHARE_HEIGHT_SHARE.grid);
   const dense =
     wide &&
-    toolbarIsDense(
-      gridWidth - (problemsDocked ? columnWidth + RESIZE_HANDLE_SIZE : 0),
-      TOOLBAR_BUTTONS,
-    );
+    (short ||
+      toolbarIsDense(
+        gridWidth - (problemsDocked ? columnWidth + RESIZE_HANDLE_SIZE : 0),
+        TOOLBAR_BUTTONS,
+      ));
   const budgetRef = useRef(problemsBudget);
   budgetRef.current = problemsBudget;
 
@@ -404,14 +425,14 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
         <ResizeHandle axis="x" label="Resize side panel" onDrag={(delta) => resizeSide(-delta)} />
       )}
       <View style={styles.mainColumn}>
-        <View style={styles.header}>
+        <View style={[styles.header, short && styles.headerShort]}>
           <View style={styles.headerText}>
-            <Text style={styles.roomTitle} numberOfLines={1}>
+            <Text style={[styles.roomTitle, short && styles.roomTitleShort]} numberOfLines={1}>
               {session.roomId ?? roomId}
             </Text>
-            <Text style={styles.roomMeta} numberOfLines={1}>
+            <Text style={[styles.roomMeta, short && styles.roomMetaShort]} numberOfLines={1}>
               {tileCount === 1
-                ? wide
+                ? wide && panel === 'invite'
                   ? 'Only you so far — send the invite on the right'
                   : 'Only you so far — tap Invite to add someone'
                 : `${tileCount} participants`}
@@ -492,7 +513,11 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
               )}
               {fullCode && (
                 <DraggablePip
-                  width={pipTile?.[0] === sharerPeerId ? width * SHARE_PIP_WIDTH_SHARE : undefined}
+                  width={
+                    pipTile?.[0] === sharerPeerId
+                      ? Math.min(width * SHARE_PIP_WIDTH_SHARE, SHARE_PIP_MAX_WIDTH)
+                      : undefined
+                  }
                 >
                   {pipTile?.[1]}
                 </DraggablePip>
@@ -539,6 +564,7 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
                             onRun={session.runCode}
                             onFilesChange={session.updateWorkspaceFiles}
                             stdinSeed={problems.stdinSeed}
+                            problem={problems.detail}
                           />
                         )}
                       </View>
@@ -552,6 +578,7 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
                           onRun={session.runCode}
                           onFilesChange={session.updateWorkspaceFiles}
                           stdinSeed={problems.stdinSeed}
+                          problem={problems.detail}
                         />
                       </View>
                     )}
@@ -621,11 +648,15 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
 
         <View style={styles.toolbarBar}>
           <ScrollView
-            horizontal={!wide}
-            scrollEnabled={!wide}
+            horizontal={!wrapToolbar}
+            scrollEnabled={!wrapToolbar}
             showsHorizontalScrollIndicator={false}
             style={styles.toolbarScroll}
-            contentContainerStyle={[styles.toolbar, wide && styles.toolbarWrap]}
+            contentContainerStyle={[
+              styles.toolbar,
+              wrapToolbar && styles.toolbarWrap,
+              short && styles.toolbarShort,
+            ]}
           >
             <ToolbarButton
               dense={dense}
@@ -850,6 +881,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 12,
   },
+  headerShort: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
   headerText: {
     flex: 1,
   },
@@ -858,9 +893,15 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '700',
   },
+  roomTitleShort: {
+    fontSize: 15,
+  },
   roomMeta: {
     color: colors.textMuted,
     fontSize: 13,
+  },
+  roomMetaShort: {
+    fontSize: 12,
   },
   inviteButton: {
     flexDirection: 'row',
@@ -1014,6 +1055,9 @@ const styles = StyleSheet.create({
     gap: 2,
     paddingHorizontal: 8,
     paddingVertical: 8,
+  },
+  toolbarShort: {
+    paddingVertical: 4,
   },
   /** A wide window has room for a second row, so no tool is ever scrolled out of sight. */
   toolbarWrap: {

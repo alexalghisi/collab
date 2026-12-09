@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CLOUD_EXECUTE_URL, executeInCloud } from './cloudExecute';
+import { COMPILER_EXPLORER_URL } from './compilerExplorer';
 
 const request = {
   language: 'cpp' as const,
@@ -69,7 +70,7 @@ describe('executeInCloud', () => {
 
     const run = await executeInCloud({ ...request, language: 'python' }, fetchImpl, noWait);
 
-    expect(stub.lastBody.compiler).toBe('cpython-3.12.7');
+    expect(stub.lastBody.compiler).toBe('cpython-3.12.16');
     expect(run.result.exitCode).toBe(1);
     expect(run.stderr).toContain('boom');
     expect(run.compileError).toContain('boom');
@@ -131,9 +132,9 @@ describe('executeInCloud', () => {
         : new Response(JSON.stringify({ status: '0', program_output: 'ok\n' }));
     }) as typeof fetch;
 
-    const run = await executeInCloud({ ...request, language: 'python' }, fetchImpl, noWait);
+    const run = await executeInCloud({ ...request, language: 'typescript' }, fetchImpl, noWait);
 
-    expect(compilers).toEqual(['cpython-3.12.7', 'cpython-3.12.7']);
+    expect(compilers).toEqual(['typescript-5.6.2', 'typescript-5.6.2']);
     expect(run.stdout).toBe('ok\n');
   });
 
@@ -223,5 +224,111 @@ describe('executeInCloud', () => {
 
     await expect(executeInCloud(request, fetchImpl, noWait)).rejects.toThrow(/in time/);
     expect(calls).toBe(3);
+  });
+
+  it('asks again when Wandbox could not start a container for the program', async () => {
+    const outage = (): Response =>
+      new Response(
+        JSON.stringify({
+          status: '126',
+          compiler_error:
+            'Error: OCI runtime error: crun: clone: Resource temporarily unavailable\n',
+        }),
+      );
+    const fetchImpl = sequence([outage, ok]);
+
+    const run = await executeInCloud(request, fetchImpl, noWait);
+
+    expect(run.stdout).toBe('ok\n');
+    expect(run.stderr).toBe('');
+    expect(fetchImpl.compilers).toHaveLength(2);
+  });
+
+  it('says the sandbox is busy, never the container error, when every try fails to start', async () => {
+    const outage = (): Response =>
+      new Response(
+        JSON.stringify({
+          status: '126',
+          program_error:
+            'Error: OCI runtime error: crun: clone: Resource temporarily unavailable\n',
+        }),
+      );
+    const fetchImpl = sequence([outage]);
+
+    await expect(executeInCloud(request, fetchImpl, noWait)).rejects.toThrow(
+      'the cloud sandbox is busy (it could not start the program). Press Run again.',
+    );
+  });
+
+  it('moves to the next release at once when Wandbox no longer has a compiler', async () => {
+    const fetchImpl = sequence([
+      () => new Response('Error: Unknown compiler', { status: 500 }),
+      ok,
+    ]);
+    const waits: number[] = [];
+
+    const run = await executeInCloud({ ...request, language: 'go' }, fetchImpl, async (ms) => {
+      waits.push(ms);
+    });
+
+    expect(run.stdout).toBe('ok\n');
+    expect(fetchImpl.compilers).toEqual(['go-1.23.12', 'go-1.24.13']);
+    expect(waits).toEqual([]);
+  });
+});
+
+describe('executeInCloud with Compiler Explorer', () => {
+  const plain = { language: 'cpp' as const, code: 'int main(){}', stdin: '2050', files: [] };
+
+  function route(explorer: () => Response, wandbox: () => Response = ok) {
+    const urls: string[] = [];
+    const fetchImpl = (async (url) => {
+      urls.push(String(url));
+      return String(url).startsWith(COMPILER_EXPLORER_URL) ? explorer() : wandbox();
+    }) as typeof fetch;
+    return Object.assign(fetchImpl, { urls });
+  }
+
+  const explorerAnswer = (body: unknown) => (): Response => new Response(JSON.stringify(body));
+
+  it('runs C++ without files on Compiler Explorer first', async () => {
+    const fetchImpl = route(
+      explorerAnswer({ code: 0, didExecute: true, stdout: [{ text: '0' }], stderr: [] }),
+    );
+
+    const run = await executeInCloud(plain, fetchImpl, noWait);
+
+    expect(fetchImpl.urls).toEqual([`${COMPILER_EXPLORER_URL}/g132/compile`]);
+    expect(run.stdout).toBe('0\n');
+    expect(run.result).toEqual({ exitCode: 0, timedOut: false, files: [] });
+  });
+
+  it('falls back to Wandbox when Compiler Explorer is busy', async () => {
+    const fetchImpl = route(() => new Response('busy', { status: 503 }));
+
+    const run = await executeInCloud(plain, fetchImpl, noWait);
+
+    expect(fetchImpl.urls).toEqual([`${COMPILER_EXPLORER_URL}/g132/compile`, CLOUD_EXECUTE_URL]);
+    expect(run.stdout).toBe('ok\n');
+  });
+
+  it('tries Compiler Explorer after Wandbox fails for Go', async () => {
+    const fetchImpl = route(
+      explorerAnswer({ code: 0, didExecute: true, stdout: [{ text: '7' }] }),
+      busy(503),
+    );
+
+    const run = await executeInCloud({ ...plain, language: 'go' }, fetchImpl, noWait);
+
+    expect(fetchImpl.urls.at(-1)).toBe(`${COMPILER_EXPLORER_URL}/gl1238/compile`);
+    expect(run.stdout).toBe('7\n');
+  });
+
+  it('keeps Wandbox for JavaScript, which Compiler Explorer cannot run', async () => {
+    const fetchImpl = route(explorerAnswer({}));
+
+    await executeInCloud({ ...plain, language: 'javascript' }, fetchImpl, noWait);
+
+    expect(fetchImpl.urls).toEqual([CLOUD_EXECUTE_URL]);
   });
 });
