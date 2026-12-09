@@ -4,8 +4,8 @@ export const DEFAULT_PANEL_WIDTH = 440;
 const PREVIOUS_DEFAULT_PANEL_WIDTH = 380;
 export const MIN_PANEL_WIDTH = 280;
 
-/** Phones and a 768px-wide frame use a tab instead of a side column. */
-export const COMPACT_PROBLEM_WIDTH = 768;
+/** Phones, tablets and an 800px-wide laptop window use a tab instead of a side column. */
+export const COMPACT_PROBLEM_WIDTH = 860;
 
 export function isCompactProblemLayout(width: number): boolean {
   return width <= COMPACT_PROBLEM_WIDTH;

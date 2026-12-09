@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { bindEditorRun, rememberRunLanguage } from '../../code/editorRun';
 import { applyFormattedCode } from '../../code/formatSource';
+import type { CommentProblem } from '../../code/commentSuggest';
 import type { CodeLanguage } from '../../code/languages';
 import type { CodePresence, SharedCodeDocument } from '../../code/SharedCodeDocument';
 import type { WorkspaceFile } from '../../code/workspaceFiles';
@@ -18,6 +19,8 @@ export interface CodePanelProps {
   selfPeerId: string | null;
   onRun: (stdin: string, files: WorkspaceFile[], source?: string, language?: CodeLanguage) => void;
   onFilesChange: (files: WorkspaceFile[]) => void;
+  /** Used by the web editor's AI comment suggestions. */
+  problem?: CommentProblem | null;
   stdinSeed?: { readonly token: number; readonly value: string } | null;
 }
 
