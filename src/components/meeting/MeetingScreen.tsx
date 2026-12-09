@@ -564,6 +564,7 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
                             onRun={session.runCode}
                             onFilesChange={session.updateWorkspaceFiles}
                             stdinSeed={problems.stdinSeed}
+                            problem={problems.detail}
                           />
                         )}
                       </View>
@@ -577,6 +578,7 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
                           onRun={session.runCode}
                           onFilesChange={session.updateWorkspaceFiles}
                           stdinSeed={problems.stdinSeed}
+                          problem={problems.detail}
                         />
                       </View>
                     )}
