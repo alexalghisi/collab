@@ -71,3 +71,16 @@ test('the side panel, the input and the output are resized by dragging their edg
   ]);
   expect(stored.every((value) => Number(value) > 0)).toBe(true);
 });
+
+test('an old 1366x768 laptop gives the code the whole stage', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 657 });
+  await hostInCall(page);
+  await expect(page.getByPlaceholder('name@email.com or +40 721 123 456')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Code', exact: true }).click();
+  await expect(page.getByLabel('Standard input')).toBeVisible();
+  await expect(page.getByPlaceholder('name@email.com or +40 721 123 456')).toBeHidden();
+  const editor = page.locator('.monaco-editor').first();
+  await expect.poll(async () => (await editor.boundingBox())?.height ?? 0).toBeGreaterThan(260);
+  await expect.poll(async () => (await editor.boundingBox())?.width ?? 0).toBeGreaterThan(600);
+});
