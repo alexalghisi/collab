@@ -286,6 +286,7 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
       onOlympGrade={problems.setOlympGrade}
       onOlympLevel={problems.setOlympLevel}
       onSelect={problems.select}
+      canNavigate={problems.canNavigate}
       onPrev={problems.prev}
       onNext={problems.next}
       onRandom={problems.random}

@@ -83,6 +83,13 @@ export function useProblemBrowser(session: ProblemBrowserSession) {
       }),
     [catalog.problems, text, category, olympGrade, olympLevel],
   );
+  const navSlugs = useMemo(() => {
+    const inView = rows.map((row) => row.slug);
+    if (inView.length > 1 && (slug === null || inView.includes(slug))) {
+      return inView;
+    }
+    return catalog.problems.map((problem) => problem.slug);
+  }, [rows, catalog.problems, slug]);
   const detail = slug ? (catalog.details[slug] ?? null) : null;
   const history = session.problemSync.followHost
     ? session.problemSync.host.history
@@ -205,30 +212,10 @@ export function useProblemBrowser(session: ProblemBrowserSession) {
     setOlympLevel: (level: string | null) => publishQuery({ olympLevel: level, listing: true }),
     showList: () => publishQuery({ listing: true }),
     select,
-    prev: () =>
-      select(
-        stepProblem(
-          rows.map((row) => row.slug),
-          slug,
-          -1,
-        ),
-      ),
-    next: () =>
-      select(
-        stepProblem(
-          rows.map((row) => row.slug),
-          slug,
-          1,
-        ),
-      ),
-    random: () =>
-      select(
-        randomProblem(
-          rows.map((row) => row.slug),
-          slug,
-          Math.random,
-        ),
-      ),
+    canNavigate: navSlugs.length > 0,
+    prev: () => select(stepProblem(navSlugs, slug, -1)),
+    next: () => select(stepProblem(navSlugs, slug, 1)),
+    random: () => select(randomProblem(navSlugs, slug, Math.random)),
     setFollowHost: session.setFollowHost,
     requestLoad: () => {
       if (!detail || !session.code) {
