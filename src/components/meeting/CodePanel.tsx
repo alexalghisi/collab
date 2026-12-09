@@ -3,6 +3,13 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import Editor, { type OnMount } from '@monaco-editor/react';
 import { bindEditorRun, rememberRunLanguage } from '../../code/editorRun';
 import { applyFormattedCode } from '../../code/formatSource';
+import {
+  createCommentProvider,
+  MONACO_COMMENT_LANGUAGES,
+  type CommentContext,
+} from '../../code/commentCompletions';
+import type { CommentProblem } from '../../code/commentSuggest';
+import { SIGNALING_URL } from '../../signaling/config';
 import type { CodeLanguage } from '../../code/languages';
 import type { CodePresence, SharedCodeDocument } from '../../code/SharedCodeDocument';
 import {
@@ -34,6 +41,8 @@ export interface CodePanelProps {
   onFilesChange: (files: WorkspaceFile[]) => void;
   /** Example input for the problem loaded into the editor. */
   stdinSeed?: { readonly token: number; readonly value: string } | null;
+  /** The problem on screen, so AI comment suggestions know what the code is for. */
+  problem?: CommentProblem | null;
 }
 
 const STYLE_ELEMENT_ID = 'collab-remote-cursors';
@@ -47,7 +56,6 @@ function ensureCursorStyles(editors: CodePresence[]): void {
   sheet.textContent = remoteCursorCss(editors);
 }
 
-/** Below this the file list would squeeze the code, so it becomes a toggle. */
 /** Below this the file list opens on demand, so an old laptop keeps its width for code. */
 const NARROW_EDITOR_WIDTH = 720;
 
@@ -60,6 +68,7 @@ export function CodePanel({
   onRun,
   onFilesChange,
   stdinSeed,
+  problem = null,
 }: CodePanelProps) {
   const [language, setLanguage] = useState<CodeLanguage>(shared.language);
   const languageRef = useRef<CodeLanguage>(shared.language);
@@ -81,6 +90,9 @@ export function CodePanel({
   const narrow = bodyWidth < NARROW_EDITOR_WIDTH;
 
   const fontSizeRef = useRef(16);
+  const commentContext = useRef<CommentContext>({ language, problem });
+  commentContext.current = { language, problem };
+  const commentProviders = useRef<{ dispose(): void }[]>([]);
   const editorHost = useRef<View>(null);
   const bindingRef = useRef<MonacoTextBinding | null>(null);
   const decorationsRef = useRef<DecorationsCollection | null>(null);
@@ -134,7 +146,13 @@ export function CodePanel({
     });
     return () => bindEditorRun(null);
   }, [shared]);
-  useEffect(() => () => bindingRef.current?.destroy(), []);
+  useEffect(
+    () => () => {
+      bindingRef.current?.destroy();
+      commentProviders.current.forEach((provider) => provider.dispose());
+    },
+    [],
+  );
   useEffect(() => {
     if (stdinSeed) {
       shared.replaceStdin(stdinSeed.value);
@@ -166,6 +184,14 @@ export function CodePanel({
       bindingRef.current?.destroy();
       bindingRef.current = new MonacoTextBinding(shared, editor, monaco);
       decorationsRef.current = editor.createDecorationsCollection([]);
+      commentProviders.current.forEach((provider) => provider.dispose());
+      const comments = createCommentProvider({
+        context: () => commentContext.current,
+        baseUrl: SIGNALING_URL,
+      });
+      commentProviders.current = MONACO_COMMENT_LANGUAGES.map((id) =>
+        monaco.languages.registerInlineCompletionsProvider(id, comments as never),
+      );
       paintCursors();
     },
     [paintCursors, shared],
@@ -274,6 +300,7 @@ export function CodePanel({
               scrollBeyondLastLine: false,
               automaticLayout: true,
               tabSize: 2,
+              inlineSuggest: { enabled: true },
             }}
           />
         </View>
