@@ -84,3 +84,25 @@ test('an old 1366x768 laptop gives the code the whole stage', async ({ page }) =
   await expect.poll(async () => (await editor.boundingBox())?.height ?? 0).toBeGreaterThan(260);
   await expect.poll(async () => (await editor.boundingBox())?.width ?? 0).toBeGreaterThan(600);
 });
+
+test('a 1080p laptop at 125% keeps the editor as wide with Invite open', async ({ page }) => {
+  await page.setViewportSize({ width: 1536, height: 730 });
+  await hostInCall(page);
+
+  await page.getByRole('button', { name: 'Code', exact: true }).click();
+  await expect(page.getByLabel('Standard input')).toBeVisible();
+  const editor = page.locator('.monaco-editor').first();
+  await expect.poll(async () => (await editor.boundingBox())?.width ?? 0).toBeGreaterThan(700);
+  const before = (await editor.boundingBox()) ?? { width: 0, height: 0 };
+  expect(before.height).toBeGreaterThan(280);
+
+  await page.getByLabel('Invite someone').click();
+  await expect(page.getByTestId('side-panel-floating')).toBeVisible();
+  await expect(page.getByPlaceholder('name@email.com or +40 721 123 456')).toBeVisible();
+  const after = (await editor.boundingBox()) ?? { width: 0, height: 0 };
+  expect(Math.abs(after.width - before.width)).toBeLessThan(4);
+  expect(Math.abs(after.height - before.height)).toBeLessThan(4);
+
+  await page.getByLabel('Close panel').click();
+  await expect(page.getByTestId('side-panel-floating')).toBeHidden();
+});

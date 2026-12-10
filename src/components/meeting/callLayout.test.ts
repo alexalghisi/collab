@@ -3,6 +3,7 @@ import {
   codeFillsScreen,
   isCompactCall,
   isShortCall,
+  sidePanelDocks,
   sidePanelFitsBesideCode,
   stripTileWidth,
   toolbarIsDense,
@@ -39,6 +40,23 @@ describe('call layout', () => {
     expect(codeFillsScreen(1440, 'code', 900)).toBe(false);
   });
 
+  it('floats the video over the code on a 1080p laptop scaled to 125% (about 730px tall)', () => {
+    expect(codeFillsScreen(1536, 'code', 730)).toBe(true);
+    expect(codeFillsScreen(1280, 'code', 760)).toBe(true);
+    expect(codeFillsScreen(1536, 'code', 761)).toBe(false);
+  });
+
+  it('docks the side panel beside the code only when the code keeps its width', () => {
+    expect(sidePanelDocks(1366, 'code', true)).toBe(false);
+    expect(sidePanelDocks(1536, 'code', true)).toBe(false);
+    expect(sidePanelDocks(1679, 'code', true)).toBe(false);
+    expect(sidePanelDocks(1680, 'code', true)).toBe(true);
+    expect(sidePanelDocks(1920, 'code', true)).toBe(true);
+    expect(sidePanelDocks(1366, 'grid', true)).toBe(true);
+    expect(sidePanelDocks(1366, 'whiteboard', true)).toBe(true);
+    expect(sidePanelDocks(1366, 'code', false)).toBe(true);
+  });
+
   it('treats a browser window up to 760px tall as short', () => {
     expect(isShortCall(657)).toBe(true);
     expect(isShortCall(760)).toBe(true);
@@ -46,10 +64,10 @@ describe('call layout', () => {
   });
 
   it('keeps the side panel beside the code only on a large monitor', () => {
-    for (const width of [1024, 1280, 1366]) {
+    for (const width of [1024, 1280, 1366, 1440, 1536]) {
       expect(sidePanelFitsBesideCode(width)).toBe(false);
     }
-    expect(sidePanelFitsBesideCode(1440)).toBe(true);
+    expect(sidePanelFitsBesideCode(1680)).toBe(true);
     expect(sidePanelFitsBesideCode(1920)).toBe(true);
   });
 

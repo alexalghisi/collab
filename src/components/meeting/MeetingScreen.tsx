@@ -34,6 +34,7 @@ import {
   codeFillsScreen,
   isCompactCall,
   isShortCall,
+  sidePanelDocks,
   sidePanelFitsBesideCode,
   stripTileWidth,
   toolbarIsDense,
@@ -157,7 +158,11 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
   const short = isShortCall(height);
   const wrapToolbar = toolbarWraps(width, height);
   const sideWidth = clampSidePanelWidth(sideSize, width);
-  const sideSpace = wide && panel ? sideWidth + RESIZE_HANDLE_SIZE : 0;
+  // While the code is open on a smaller screen, side panels float over it
+  // instead of taking a column, so the editor keeps the same room everywhere.
+  const sideDocked = wide && sidePanelDocks(width, stage, session.code !== null);
+  const sideFloats = wide && !sideDocked;
+  const sideSpace = sideDocked && panel ? sideWidth + RESIZE_HANDLE_SIZE : 0;
   const compactProblems = isCompactProblemLayout(width - sideSpace);
   compactRef.current = compactProblems;
   const widthRef = useRef(width);
@@ -367,10 +372,23 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
   const stripTiles = floatingSharer
     ? tiles.filter(([key]) => key !== floatingSharer.peerId)
     : tiles;
-  const panelLeft = wide && panelSide === 'left';
+  const panelLeft = sideDocked && panelSide === 'left';
 
   const sidePanel = panel && (
-    <View style={wide ? [styles.sidePanel, { width: sideWidth }] : styles.overlayPanel}>
+    <View
+      style={
+        sideDocked
+          ? [styles.sidePanel, { width: sideWidth }]
+          : sideFloats
+            ? [
+                styles.floatingPanel,
+                panelSide === 'left' ? styles.floatingPanelLeft : styles.floatingPanelRight,
+                { width: sideWidth },
+              ]
+            : styles.overlayPanel
+      }
+      testID={sideFloats ? 'side-panel-floating' : undefined}
+    >
       <PanelDockContext.Provider value={wide ? panelDock : null}>
         {panel === 'participants' && (
           <ParticipantsPanel
@@ -815,7 +833,7 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
           <View style={[styles.problemsColumn, { width: columnWidth }]}>{problemPanel}</View>
         </>
       )}
-      {!panelLeft && panel && wide && (
+      {!panelLeft && panel && sideDocked && (
         <ResizeHandle axis="x" label="Resize side panel" onDrag={resizeSide} />
       )}
       {!panelLeft && sidePanel}
@@ -988,6 +1006,19 @@ const styles = StyleSheet.create({
   },
   overlayPanel: {
     ...StyleSheet.absoluteFillObject,
+  },
+  floatingPanel: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    zIndex: 20,
+    boxShadow: '0 12px 40px rgba(0,0,0,0.55)',
+  },
+  floatingPanelRight: {
+    right: 0,
+  },
+  floatingPanelLeft: {
+    left: 0,
   },
   errorBanner: {
     flexDirection: 'row',
