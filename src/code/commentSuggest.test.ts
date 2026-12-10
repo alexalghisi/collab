@@ -39,9 +39,15 @@ describe('the comment being typed', () => {
     expect(commentBeingTyped('#include <iostream>', 'cpp')).toBeNull();
   });
 
-  it('waits for the space after the marker so a URL or divider is not completed', () => {
-    expect(commentBeingTyped('//', 'cpp')).toBeNull();
+  it('suggests as soon as the marker is typed, with no space yet', () => {
+    expect(commentBeingTyped('//', 'cpp')).toEqual({ marker: '//', typed: '' });
+    expect(commentBeingTyped('int codmin=v[1];  //', 'cpp')).toEqual({ marker: '//', typed: '' });
+    expect(commentBeingTyped('#', 'python')).toEqual({ marker: '#', typed: '' });
+  });
+
+  it('leaves a divider and a URL inside a string alone', () => {
     expect(commentBeingTyped('//////', 'cpp')).toBeNull();
+    expect(commentBeingTyped('cout << "http://', 'cpp')).toBeNull();
   });
 });
 

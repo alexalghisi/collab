@@ -42,9 +42,12 @@ export interface CommentProviderOptions {
   readonly delayMs?: number;
 }
 
-/** The suggestion as inserted at the cursor: a space first if the student stopped after a word. */
+/**
+ * The suggestion as inserted at the cursor: a space first if the student
+ * stopped after a word or right after the comment marker.
+ */
 export function insertAfterTyped(lineBeforeCursor: string, suggestion: string): string {
-  const needsSpace = /\S$/.test(lineBeforeCursor) && !/(\/\/|\/\*|#)$/.test(lineBeforeCursor);
+  const needsSpace = /\S$/.test(lineBeforeCursor);
   return `${needsSpace ? ' ' : ''}${suggestion}`;
 }
 

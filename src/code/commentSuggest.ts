@@ -60,7 +60,7 @@ function commentStart(line: string, marker: string): number {
 
 /**
  * The comment the cursor is in, given the line up to the cursor, or null when
- * the cursor is in code. Suggestions start once a space follows the marker.
+ * the cursor is in code. Suggestions start as soon as the marker is typed.
  */
 export function commentBeingTyped(
   lineBeforeCursor: string,
@@ -77,7 +77,8 @@ export function commentBeingTyped(
     if (marker === '/*' && rest.includes('*/')) {
       continue;
     }
-    if (!/^\s/.test(rest)) {
+    // Right after the marker, or after a space; "////" dividers stay quiet.
+    if (rest !== '' && !/^\s/.test(rest)) {
       continue;
     }
     best = { marker, typed: rest.replace(/^\s+/, '') };

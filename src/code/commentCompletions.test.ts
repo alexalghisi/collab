@@ -29,6 +29,11 @@ describe('inserting a suggestion', () => {
     expect(insertAfterTyped('// citim ', 'n si vectorul')).toBe('n si vectorul');
     expect(insertAfterTyped('// ', 'citim n')).toBe('citim n');
   });
+
+  it('puts a space between the marker and the words when nothing follows it yet', () => {
+    expect(insertAfterTyped('int x;  //', 'minimul curent')).toBe(' minimul curent');
+    expect(insertAfterTyped('#', 'citim n')).toBe(' citim n');
+  });
 });
 
 describe('the comment completion provider', () => {
