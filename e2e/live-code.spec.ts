@@ -29,6 +29,13 @@ async function editorText(page: Page): Promise<string> {
   });
 }
 
+async function typeAtStart(page: Page, text: string): Promise<void> {
+  const editor = page.locator('.monaco-editor .view-lines').first();
+  await editor.click();
+  await page.keyboard.press('ControlOrMeta+Home');
+  await page.keyboard.type(text, { delay: 15 });
+}
+
 async function typeAtEnd(page: Page, text: string): Promise<void> {
   const editor = page.locator('.monaco-editor .view-lines').first();
   await editor.click();
@@ -60,8 +67,9 @@ test('both people type in the same code and see each other live', async ({ brows
   await typeAtEnd(guest, '\n// scris de guest');
   await expect.poll(() => editorText(host)).toContain('// scris de guest');
 
-  // Typing at the same time keeps one document, the same on both screens.
-  await Promise.all([typeAtEnd(host, '\n// h2'), typeAtEnd(guest, '\n// g2')]);
+  // Typing at the same time in two places keeps one document, the same on both
+  // screens. (Two cursors at the very same spot may interleave their letters.)
+  await Promise.all([typeAtEnd(host, '\n// h2'), typeAtStart(guest, '// g2\n')]);
   await expect.poll(async () => (await editorText(host)) === (await editorText(guest))).toBe(true);
   const merged = await editorText(host);
   expect(merged).toContain('// h2');
