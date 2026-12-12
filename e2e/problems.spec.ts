@@ -404,3 +404,29 @@ test('Prev, Next and Random still move when the search narrows the list to one p
   await expect(heading).not.toHaveText('Suma cifrelor (OLI 5)');
   expect(errorsOf(host)).toEqual([]);
 });
+
+test('a BAC problem shows its official paper from collaborare.ro under the statement', async ({
+  browser,
+}) => {
+  const host = await signedIn(browser, 'Host');
+  const paper =
+    'https://collaborare.ro/documente/bac/informatica/2023/iunie-iulie/matematica-informatica/subiect.pdf';
+  await host.route(paper, (route) =>
+    route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.4\n%%EOF\n' }),
+  );
+  await host.goto('/');
+  await host.getByText('New meeting').first().click();
+  await host.waitForURL(/room=/);
+  await host.getByRole('button', { name: 'Problems', exact: true }).click();
+  await host.getByRole('button', { name: 'Talvegul albiei' }).click();
+  await expect(host.getByText('BAC 2023 · Sesiunea iunie · M-I · collaborare.ro')).toBeVisible();
+
+  await host.getByText('▸ Show the official BAC paper (PDF)').click();
+  const frame = host.locator('iframe[title="Official BAC paper"]');
+  await expect(frame).toBeVisible();
+  await expect(frame).toHaveAttribute('src', paper);
+
+  await host.getByText('▾ Hide the official BAC paper (PDF)').click();
+  await expect(frame).toHaveCount(0);
+  expect((host as Page & { errors: string[] }).errors).toEqual([]);
+});
