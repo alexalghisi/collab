@@ -107,7 +107,7 @@ export function buildCommentPrompt(request: CommentRequest): string {
     `${before}<CURSOR>${after}`,
     '```',
     `The student has typed this much of the comment: "${request.typed}"`,
-    'Reply with only the words that complete this comment, on one line.',
+    'Reply with only the words that complete this comment, on one line: a hint for this step, not the whole solution.',
   ].join('\n');
 }
 
@@ -115,6 +115,8 @@ export const COMMENT_SYSTEM_PROMPT = [
   'You complete code comments for a student solving a programming problem.',
   'Read the problem and the code, work out what the next lines do or should do,',
   'and finish the comment the student started so it explains that step.',
+  'Give a hint for this step only (the idea, the technique or what to check next),',
+  'never the full solution, never code, formulas to paste or the final answer.',
   'Write in the language of the problem statement (Romanian if it is Romanian).',
   'Return only the missing words, no comment marker, no quotes, one short line.',
 ].join(' ');
