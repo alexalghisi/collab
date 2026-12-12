@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest';
+import {
+  MAX_INK_POINTS,
+  MAX_INKS_PER_SCREEN,
+  addInk,
+  clearInk,
+  inksFor,
+  normalizeScreenInk,
+  pruneInk,
+  type ScreenInkState,
+} from './screenInk';
+
+const draft = { id: 'a', targetPeerId: 'sharer', color: '#ff3b30', width: 4, points: [0.1, 0.2, 0.3, 0.4] };
+
+describe('normalizeScreenInk', () => {
+  it('stamps the sender and keeps a valid stroke', () => {
+    expect(normalizeScreenInk(draft, 'viewer')).toEqual({ ...draft, peerId: 'viewer' });
+  });
+
+  it('ignores a peerId the client claims and clamps points into the screen', () => {
+    const ink = normalizeScreenInk({ ...draft, peerId: 'someone-else', points: [-1, 0.5, 2, Number.NaN] }, 'viewer');
+    expect(ink?.peerId).toBe('viewer');
+    expect(ink?.points).toEqual([0, 0.5, 1, 0]);
+  });
+
+  it('rejects malformed strokes', () => {
+    for (const bad of [
+      null,
+      'x',
+      { ...draft, id: '' },
+      { ...draft, targetPeerId: 5 },
+      { ...draft, points: [0.1] },
+      { ...draft, points: [] },
+      { ...draft, color: 'red; background:url(x)' },
+    ]) {
+      expect(normalizeScreenInk(bad, 'viewer')).toBeNull();
+    }
+  });
+
+  it('caps the number of points and the stroke width', () => {
+    const long = Array.from({ length: MAX_INK_POINTS * 2 + 10 }, () => 0.5);
+    const ink = normalizeScreenInk({ ...draft, points: long, width: 999 }, 'v');
+    expect(ink?.points.length).toBe(MAX_INK_POINTS * 2);
+    expect(ink?.width).toBe(16);
+  });
+});
+
+describe('ink state', () => {
+  const ink = (id: string, target = 'sharer', peerId = 'v') => ({ ...draft, id, targetPeerId: target, peerId });
+
+  it('keeps strokes per shared screen, without duplicates', () => {
+    let s: ScreenInkState = new Map();
+    s = addInk(s, ink('1'));
+    s = addInk(s, ink('1'));
+    s = addInk(s, ink('2', 'other'));
+    expect(inksFor(s, 'sharer').map((i) => i.id)).toEqual(['1']);
+    expect(inksFor(s, 'other').map((i) => i.id)).toEqual(['2']);
+  });
+
+  it('drops the oldest strokes past the cap', () => {
+    let s: ScreenInkState = new Map();
+    for (let i = 0; i < MAX_INKS_PER_SCREEN + 5; i++) s = addInk(s, ink(String(i)));
+    const list = inksFor(s, 'sharer');
+    expect(list.length).toBe(MAX_INKS_PER_SCREEN);
+    expect(list[0]?.id).toBe('5');
+  });
+
+  it('clears one screen and forgets screens that stopped sharing', () => {
+    let s: ScreenInkState = new Map();
+    s = addInk(s, ink('1'));
+    s = addInk(s, ink('2', 'other'));
+    expect(inksFor(clearInk(s, 'sharer'), 'sharer')).toEqual([]);
+    expect(inksFor(pruneInk(s, new Set(['other'])), 'sharer')).toEqual([]);
+    expect(inksFor(pruneInk(s, new Set(['other'])), 'other')).toHaveLength(1);
+  });
+});
