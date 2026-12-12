@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildCommentPrompt,
   cleanCommentSuggestion,
+  COMMENT_SYSTEM_PROMPT,
   commentBeingTyped,
   MAX_COMMENT_SUGGESTION,
 } from './commentSuggest';
@@ -99,5 +100,25 @@ describe('cleaning the model answer', () => {
 
   it('caps a long answer', () => {
     expect(cleanCommentSuggestion('a'.repeat(500), '').length).toBe(MAX_COMMENT_SUGGESTION);
+  });
+});
+
+describe('comment suggestions stay hints', () => {
+  it('asks for a hint about the current step, never the full solution or code', () => {
+    expect(COMMENT_SYSTEM_PROMPT).toMatch(/never the full solution/);
+    expect(COMMENT_SYSTEM_PROMPT).toMatch(/never code/);
+    const prompt = buildCommentPrompt({
+      language: 'cpp',
+      problem: {
+        title: 'cuvinte',
+        statement: 'Determinați câte cuvinte sunt palindroame.',
+        inputFormat: 'C, apoi textul.',
+        outputFormat: 'Un număr.',
+      },
+      before: 'int main() {\n    // ',
+      after: '\n}\n',
+      typed: '',
+    });
+    expect(prompt).toContain('a hint for this step, not the whole solution');
   });
 });

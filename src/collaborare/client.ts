@@ -8,8 +8,8 @@ import {
 } from './types';
 
 /** Bumped when a cached statement could disagree with the public catalog. */
-export const PROBLEM_LIST_CACHE_KEY = 'collab.problems.list.v5';
-export const PROBLEM_LIST_TTL_MS = 10 * 60 * 1000;
+export const PROBLEM_LIST_CACHE_KEY = 'collab.problems.list.v6';
+export const PROBLEM_LIST_TTL_MS = 2 * 60 * 1000;
 
 export interface ProblemCache {
   read(key: string): string | null;
