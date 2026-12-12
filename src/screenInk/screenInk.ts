@@ -25,7 +25,8 @@ export const INK_COLORS = ['#ff3b30', '#ffcc00', '#34c759', '#0a84ff', '#ffffff'
 const ID = /^[\w-]{1,64}$/;
 const COLOR = /^#[0-9a-f]{6}$/i;
 
-const unit = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
+const unit = (v: unknown) =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0;
 
 /** Validates a stroke from the network; returns null for anything malformed. */
 export function normalizeScreenInk(input: unknown, peerId: string): ScreenInk | null {
@@ -91,4 +92,30 @@ export function pruneInk(state: ScreenInkState, sharing: ReadonlySet<string>): S
     }
   }
   return next ?? state;
+}
+
+export interface Rect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Where a `object-fit: contain` video actually paints inside its box. */
+export function containRect(boxW: number, boxH: number, videoW: number, videoH: number): Rect {
+  if (videoW <= 0 || videoH <= 0 || boxW <= 0 || boxH <= 0) {
+    return { x: 0, y: 0, width: Math.max(0, boxW), height: Math.max(0, boxH) };
+  }
+  const scale = Math.min(boxW / videoW, boxH / videoH);
+  const width = videoW * scale;
+  const height = videoH * scale;
+  return { x: (boxW - width) / 2, y: (boxH - height) / 2, width, height };
+}
+
+/** A point in the box, as 0..1 coordinates of the painted video. */
+export function toUnit(rect: Rect, x: number, y: number): [number, number] {
+  return [
+    unit(rect.width > 0 ? (x - rect.x) / rect.width : 0),
+    unit(rect.height > 0 ? (y - rect.y) / rect.height : 0),
+  ];
 }

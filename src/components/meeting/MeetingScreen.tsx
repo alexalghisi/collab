@@ -1,3 +1,4 @@
+import { inksFor } from '../../screenInk/screenInk';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Platform,
@@ -330,6 +331,13 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
 
   const spotlit = session.participants.find(({ peerId }) => peerId === spotlitPeerId) ?? null;
 
+  const inkFor = (targetPeerId: string) => ({
+    targetPeerId,
+    inks: inksFor(session.screenInk, targetPeerId),
+    onDraw: session.addScreenInk,
+    onClear: () => session.clearScreenInk(targetPeerId),
+  });
+
   const remoteTile = (participant: Participant, fill: boolean): ReactNode => (
     <VideoTile
       label={participant.displayName}
@@ -339,6 +347,7 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
       quality={session.linkQuality[participant.peerId]}
       fill={fill}
       onExpand={fill ? undefined : () => setSpotlitPeerId(participant.peerId)}
+      ink={inkFor(participant.peerId)}
     />
   );
 
@@ -353,6 +362,7 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
             stream={session.localStream ?? undefined}
             isHost={session.hostPeerId === session.selfPeerId}
             mirror
+            ink={session.selfPeerId ? inkFor(session.selfPeerId) : undefined}
           />,
         ],
         ...session.participants.map((participant): [string, ReactNode] => [

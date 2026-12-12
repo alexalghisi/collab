@@ -4,13 +4,21 @@ import {
   MAX_INKS_PER_SCREEN,
   addInk,
   clearInk,
+  containRect,
+  toUnit,
   inksFor,
   normalizeScreenInk,
   pruneInk,
   type ScreenInkState,
 } from './screenInk';
 
-const draft = { id: 'a', targetPeerId: 'sharer', color: '#ff3b30', width: 4, points: [0.1, 0.2, 0.3, 0.4] };
+const draft = {
+  id: 'a',
+  targetPeerId: 'sharer',
+  color: '#ff3b30',
+  width: 4,
+  points: [0.1, 0.2, 0.3, 0.4],
+};
 
 describe('normalizeScreenInk', () => {
   it('stamps the sender and keeps a valid stroke', () => {
@@ -18,7 +26,10 @@ describe('normalizeScreenInk', () => {
   });
 
   it('ignores a peerId the client claims and clamps points into the screen', () => {
-    const ink = normalizeScreenInk({ ...draft, peerId: 'someone-else', points: [-1, 0.5, 2, Number.NaN] }, 'viewer');
+    const ink = normalizeScreenInk(
+      { ...draft, peerId: 'someone-else', points: [-1, 0.5, 2, Number.NaN] },
+      'viewer',
+    );
     expect(ink?.peerId).toBe('viewer');
     expect(ink?.points).toEqual([0, 0.5, 1, 0]);
   });
@@ -46,7 +57,12 @@ describe('normalizeScreenInk', () => {
 });
 
 describe('ink state', () => {
-  const ink = (id: string, target = 'sharer', peerId = 'v') => ({ ...draft, id, targetPeerId: target, peerId });
+  const ink = (id: string, target = 'sharer', peerId = 'v') => ({
+    ...draft,
+    id,
+    targetPeerId: target,
+    peerId,
+  });
 
   it('keeps strokes per shared screen, without duplicates', () => {
     let s: ScreenInkState = new Map();
@@ -72,5 +88,23 @@ describe('ink state', () => {
     expect(inksFor(clearInk(s, 'sharer'), 'sharer')).toEqual([]);
     expect(inksFor(pruneInk(s, new Set(['other'])), 'sharer')).toEqual([]);
     expect(inksFor(pruneInk(s, new Set(['other'])), 'other')).toHaveLength(1);
+  });
+});
+
+describe('containRect', () => {
+  it('letterboxes a wide video in a taller box', () => {
+    expect(containRect(400, 400, 1600, 900)).toEqual({ x: 0, y: 87.5, width: 400, height: 225 });
+  });
+
+  it('pillarboxes a tall video and falls back to the box without video size', () => {
+    expect(containRect(400, 200, 100, 100)).toEqual({ x: 100, y: 0, width: 200, height: 200 });
+    expect(containRect(300, 200, 0, 0)).toEqual({ x: 0, y: 0, width: 300, height: 200 });
+  });
+
+  it('maps a pointer to normalised coordinates and back', () => {
+    const rect = containRect(400, 400, 1600, 900);
+    const p = toUnit(rect, 200, 87.5 + 225 / 2);
+    expect(p).toEqual([0.5, 0.5]);
+    expect(toUnit(rect, -50, 1000)).toEqual([0, 1]);
   });
 });

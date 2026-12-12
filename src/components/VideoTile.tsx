@@ -7,6 +7,7 @@ import { cameraOn, microphoneOn } from '../webrtc/captureState';
 import type { LinkQuality } from '../webrtc/linkQuality';
 import { useSpeaking } from '../hooks/useSpeaking';
 import { MicMeter } from './MicMeter';
+import { ScreenInkOverlay, type ScreenInkOverlayProps } from './ScreenInkOverlay';
 import { TileOverlay, showsPlaceholder } from './TileOverlay';
 import { videoPresentation, type VideoFit } from './videoPresentation';
 
@@ -22,6 +23,8 @@ export interface VideoTileProps {
   /** Fill the parent instead of keeping the tile's own proportions. */
   fill?: boolean;
   onExpand?: () => void;
+  /** Drawing over this tile while it shows a shared screen. */
+  ink?: Omit<ScreenInkOverlayProps, 'video'>;
 }
 
 const videoStyle: CSSProperties = {
@@ -52,6 +55,7 @@ export function VideoTile({
   quality,
   fill = false,
   onExpand,
+  ink,
 }: VideoTileProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [videoElement, setVideoElement] = useState<HTMLVideoElement | null>(null);
@@ -107,6 +111,7 @@ export function VideoTile({
           <Text style={styles.avatar}>{label.charAt(0).toUpperCase()}</Text>
         </View>
       )}
+      {ink && state.screenSharing && <ScreenInkOverlay video={videoElement} {...ink} />}
       {mirror && <MicMeter track={stream?.getAudioTracks()[0]} />}
       <TileOverlay
         label={label}
