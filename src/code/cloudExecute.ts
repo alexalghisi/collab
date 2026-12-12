@@ -5,6 +5,13 @@ import {
   explorerRuns,
   runOnCompilerExplorer,
 } from './compilerExplorer';
+import {
+  extractCapturedFiles,
+  FILE_CAPTURE_LANGUAGES,
+  mayWriteFiles,
+  newCaptureMarker,
+  withFileCapture,
+} from './fileCapture';
 import type { CodeLanguage } from './languages';
 import { MAX_OUTPUT_BYTES, type ExecutionRequest, type ExecutionResult } from './execution';
 
@@ -225,11 +232,16 @@ async function executeOnWandbox(
   fetchImpl: typeof fetch,
   wait: RetryWait,
 ): Promise<CloudExecution> {
-  const payload = await compileWithRetry(request, fetchImpl, wait);
-  const stdout = (payload.program_output || payload.program_message || '').slice(
-    0,
-    MAX_OUTPUT_BYTES,
-  );
+  const marker = FILE_CAPTURE_LANGUAGES.has(request.language) ? newCaptureMarker() : null;
+  const sent = marker
+    ? { ...request, code: withFileCapture(request.language, request.code, marker) }
+    : request;
+  const payload = await compileWithRetry(sent, fetchImpl, wait);
+  const printed = payload.program_output || payload.program_message || '';
+  const captured = marker
+    ? extractCapturedFiles(printed, marker, request.files)
+    : { stdout: printed, files: [] };
+  const stdout = captured.stdout.slice(0, MAX_OUTPUT_BYTES);
   const compiled = payload.compiler_error || payload.compiler_output || '';
   const stderr = (payload.program_error || compiled).slice(0, MAX_OUTPUT_BYTES);
   const parsed =
@@ -239,7 +251,7 @@ async function executeOnWandbox(
     result: {
       exitCode,
       timedOut: KILLED_SIGNALS.has(payload.signal ?? ''),
-      files: [],
+      files: captured.files,
     },
     stdout,
     stderr,
@@ -262,14 +274,19 @@ async function executeOnExplorer(
 
 /**
  * Runs a program on a public compiler. Compiler Explorer cannot place sidecar
- * files next to the program, so a run with files only goes to Wandbox.
+ * files next to the program or read back the files it writes, so such runs only
+ * go to Wandbox, which returns them through the capture block (see fileCapture).
  */
 export async function executeInCloud(
   request: ExecutionRequest,
   fetchImpl: typeof fetch = fetch,
   wait: RetryWait = jitteredWait,
 ): Promise<CloudExecution> {
-  const explorer = request.files.length === 0 && explorerRuns(request.language);
+  // Compiler Explorer cannot hand back the files a program writes, so those runs go to Wandbox.
+  const explorer =
+    request.files.length === 0 &&
+    explorerRuns(request.language) &&
+    !mayWriteFiles(request.language, request.code);
   if (explorer && EXPLORER_FIRST.has(request.language)) {
     try {
       return await executeOnExplorer(request, fetchImpl);

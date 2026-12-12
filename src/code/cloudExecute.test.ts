@@ -46,7 +46,7 @@ describe('executeInCloud', () => {
 
     expect(stub.lastUrl).toBe(CLOUD_EXECUTE_URL);
     expect(stub.lastBody.compiler).toBe('gcc-13.2.0');
-    expect(stub.lastBody.code).toBe(request.code);
+    expect(String(stub.lastBody.code).startsWith(request.code)).toBe(true);
     expect(stub.lastBody.codes).toEqual([{ file: 'date.in', code: '3\n' }]);
     expect(run.result).toEqual({ exitCode: 0, timedOut: false, files: [] });
     expect(run.stdout).toBe('42\n');
@@ -330,5 +330,27 @@ describe('executeInCloud with Compiler Explorer', () => {
     await executeInCloud({ ...plain, language: 'javascript' }, fetchImpl, noWait);
 
     expect(fetchImpl.urls).toEqual([CLOUD_EXECUTE_URL]);
+  });
+});
+
+describe('files a program writes', () => {
+  it('come back in result.files, and the capture block stays out of the output', async () => {
+    const fetchImpl = (async (_url: string | URL | Request, init?: RequestInit) => {
+      const sent = JSON.parse(String(init?.body)) as { code: string };
+      const marker = /@@COLLAB-FILES-[0-9a-f]{16}@@/.exec(sent.code)?.[0] ?? 'missing';
+      const out = Buffer.from('21', 'utf8').toString('hex');
+      return new Response(
+        JSON.stringify({
+          status: '0',
+          program_output: `\n${marker}\ndate.out ${out}\n${marker}\n`,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }) as typeof fetch;
+
+    const run = await executeInCloud(request, fetchImpl, noWait);
+
+    expect(run.stdout).toBe('');
+    expect(run.result.files).toEqual([{ name: 'date.out', content: '21' }]);
   });
 });
