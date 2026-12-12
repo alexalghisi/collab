@@ -20,7 +20,7 @@ const LIST_COLUMNS =
   'slug,title,source,topic,category,time_limit_ms,memory_limit_kb,tests_count,difficulty,olymp_grade,olymp_level';
 const DETAIL_COLUMNS = `${LIST_COLUMNS},statement,input_format,output_format,constraints,hint,examples`;
 
-export const CATALOG_TTL_MS = 5 * 60 * 1000;
+export const CATALOG_TTL_MS = 60 * 1000;
 export const CATALOG_PAGE_SIZE = 1000;
 export const CATALOG_MAX_PAGES = 20;
 
