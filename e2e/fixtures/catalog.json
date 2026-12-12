@@ -103,5 +103,29 @@
         "explanation": "Datele exemplului respectă formatul de intrare. Aplicăm ideea: Scrie întâi subprogramul și testează-l separat pe câteva valori; apoi în main apelează-l pentru fiecare număr citit. Întoarce suma cifrelor lui n. Rezultatul corect pentru acest exemplu este: 8 linii, începând cu „6”."
       }
     ]
+  },
+  {
+    "slug": "bac-2023-iunie-mi-3-2",
+    "title": "Talvegul albiei",
+    "source": "BAC 2023 · Sesiunea iunie · M-I · Subiectul III.2",
+    "topic": "",
+    "category": "oji",
+    "time_limit_ms": 1000,
+    "memory_limit_kb": 65536,
+    "tests_count": 10,
+    "difficulty": 2,
+    "olymp_grade": null,
+    "olymp_level": null,
+    "statement": "Pentru a identifica punctele în care se concentrează apa în albia unui râu în cazul secetei, se determină talvegul acesteia – linia care unește punctele cele mai adânci ale albiei. În acest scop s-au stabilit $ns$ secțiuni transversale pe cursul apei, numerotate începând de la $1$, și în cadrul fiecărei secțiuni s-a măsurat adâncimea apei în $np$ puncte, numerotate începând de la $1$. Din fiecare secțiune, în ordine, se include în talveg cel mai adânc punct al acesteia, iar dacă în secțiune sunt mai multe puncte aflate la aceeași adâncime, maximă, se va lua în considerare doar primul dintre ele, ca în exemplu.\n\nScrieți un program C/C++ care citește de la tastatură două numere naturale, $ns$ și $np$ ($ns \\in [1, 10^3]$, $np \\in [1, 50]$), și cele $ns \\cdot np$ elemente ale unui tablou bidimensional, valori naturale din intervalul $[0, 10^2]$. Fiecare linie a tabloului corespunde câte unei secțiuni, în ordinea numerotării acestora, iar valorile memorate pe linie reprezintă adâncimile celor $np$ puncte stabilite pentru acea secțiune, în ordinea numerotării lor. Programul afișează pe ecran, pentru fiecare secțiune, o pereche formată din numărul de ordine al secțiunii și numărul de ordine al punctului său care s-a inclus în talveg. Numerele din fiecare pereche sunt afișate separate prin câte un caracter `:` (două puncte), iar fiecare pereche este urmată de un spațiu.\n\n**Exemplu:** pentru $ns=6$, $np=4$ și tabloul\n\n```\n2 4 5 3\n2 6 6 3\n1 5 2 5\n1 3 3 3\n3 4 3 5\n0 1 2 1\n```\n\nse afișează pe ecran valorile:\n\n`1:3 2:2 3:2 4:2 5:4 6:3`\n\n*Subiect oficial BAC — datele se citesc de la tastatură (stdin), ca în enunțul oficial; programul poate fi scris în C++ sau Python.*",
+    "input_format": "Pe prima linie se află $ns$ și $np$. Urmează $ns$ linii, fiecare cu câte $np$ numere naturale (adâncimile punctelor unei secțiuni).",
+    "output_format": "Pe o singură linie, perechile `secțiune:punct`, fiecare urmată de un spațiu.",
+    "constraints": "- $ns \\in [1, 10^3]$\n- $np \\in [1, 50]$\n- elementele tabloului sunt din intervalul $[0, 10^2]$",
+    "hint": "1. Citește tabloul linie cu linie.\n2. Pentru fiecare linie, păstrează poziția maximului: pornești de la coloana 1 și o schimbi doar când găsești o valoare **strict** mai mare (astfel rămâne primul maxim).\n3. Afișează `i:p` urmat de un spațiu pentru fiecare linie $i$.",
+    "examples": [
+      {
+        "input": "6 4\n2 4 5 3\n2 6 6 3\n1 5 2 5\n1 3 3 3\n3 4 3 5\n0 1 2 1\n",
+        "output": "1:3 2:2 3:2 4:2 5:4 6:3 \n"
+      }
+    ]
   }
 ]

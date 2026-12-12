@@ -211,6 +211,31 @@ describe('ProblemsPanel', () => {
     expect(screen.getByText('Folosește o variabilă semn.')).toBeTruthy();
   });
 
+  it('embeds the official BAC paper for a BAC problem, under the hint', () => {
+    const detail: ProblemDetail = {
+      ...DETAIL,
+      source: 'BAC 2023 · Sesiunea iunie · M-I · Subiectul III.2',
+    };
+    const { container } = render(<ProblemsPanel {...props({ slug: 'suma-vector', detail })} />);
+    expect(screen.getByText('BAC 2023 · Sesiunea iunie · M-I · collaborare.ro')).toBeTruthy();
+    expect(container.querySelector('iframe')).toBeNull();
+    fireEvent.click(screen.getByText(/Show the official BAC paper \(PDF\)/));
+    expect(container.querySelector('iframe')?.getAttribute('src')).toBe(
+      'https://collaborare.ro/documente/bac/informatica/2023/iunie-iulie/matematica-informatica/subiect.pdf',
+    );
+    fireEvent.click(screen.getByText(/Hide the official BAC paper/));
+    expect(container.querySelector('iframe')).toBeNull();
+  });
+
+  it('shows no official paper for a problem that is not from a BAC exam', () => {
+    render(
+      <ProblemsPanel
+        {...props({ slug: 'suma-vector', detail: { ...DETAIL, source: 'OJI 2026' } })}
+      />,
+    );
+    expect(screen.queryByText(/official BAC paper/)).toBeNull();
+  });
+
   it('shows pass and fail per example, with the output that differed', () => {
     render(
       <ProblemsPanel

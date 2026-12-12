@@ -1,5 +1,5 @@
 import { COLLAB_ONLY_NOTE, SUBMIT_NOTES, type SubmitOutcome } from '../../collaborare/handoff';
-import { useEffect, useState } from 'react';
+import { createElement, useEffect, useState } from 'react';
 import {
   Image,
   Linking,
@@ -14,6 +14,7 @@ import {
 import type { ExampleVerdict } from '../../collaborare/examples';
 import { CATEGORY_OLYMPIAD, formatMemoryLimit, formatTimeLimit } from '../../collaborare/filter';
 import { exampleBars, explanationBlocks } from '../../collaborare/exampleView';
+import { officialPaperUrl } from '../../collaborare/officialPaper';
 import {
   parseStatement,
   type StatementBlock,
@@ -387,6 +388,7 @@ export function ProblemsPanel(props: ProblemsPanelProps) {
               </View>
             ))}
             {detail.hint !== '' && <HintToggle hint={detail.hint} key={detail.slug} />}
+            <OfficialPaper source={detail.source} key={`paper-${detail.slug}`} />
             {history.length > 1 && (
               <View style={styles.history}>
                 <Text style={styles.exampleTitle}>Opened in this session</Text>
@@ -599,6 +601,61 @@ function HintToggle({ hint }: { hint: string }) {
         </Text>
       </Pressable>
       {open && <Statement source={hint} />}
+    </View>
+  );
+}
+
+/**
+ * The official BAC paper the problem comes from, so students can check the
+ * statement against the original. Embedded on web, opened externally on native.
+ */
+function OfficialPaper({ source }: { source: string }) {
+  const [open, setOpen] = useState(false);
+  const url = officialPaperUrl(source);
+  if (!url) {
+    return null;
+  }
+  const embed = Platform.OS === 'web';
+  return (
+    <View style={styles.paper} accessibilityLabel="Official exam paper">
+      <View style={styles.paperHeader}>
+        <Pressable
+          onPress={() => (embed ? setOpen((value) => !value) : void Linking.openURL(url))}
+          accessibilityRole="button"
+          accessibilityState={embed ? { expanded: open } : undefined}
+        >
+          <Text style={styles.paperToggle}>
+            {embed
+              ? `${open ? '▾ Hide' : '▸ Show'} the official BAC paper (PDF)`
+              : '▸ Open the official BAC paper (PDF)'}
+          </Text>
+        </Pressable>
+        {embed && (
+          <Pressable
+            onPress={() => void Linking.openURL(url)}
+            accessibilityRole="link"
+            accessibilityLabel="Open the official paper in a new tab"
+          >
+            <Text style={styles.paperLink}>Open in new tab ↗</Text>
+          </Pressable>
+        )}
+      </View>
+      <Text style={styles.paperNote}>{source.replace(/ · Subiectul.*$/, '')} · collaborare.ro</Text>
+      {embed &&
+        open &&
+        createElement('iframe', {
+          src: url,
+          title: 'Official BAC paper',
+          loading: 'lazy',
+          style: {
+            width: '100%',
+            height: 560,
+            marginTop: 8,
+            border: 'none',
+            borderRadius: 6,
+            background: '#fff',
+          },
+        })}
     </View>
   );
 }
@@ -937,6 +994,35 @@ const styles = StyleSheet.create({
     borderColor: '#3b5bdb',
     borderRadius: 6,
     padding: 10,
+  },
+  paper: {
+    marginTop: 10,
+    borderWidth: 1,
+    borderColor: '#3b5bdb',
+    borderRadius: 6,
+    padding: 10,
+  },
+  paperHeader: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  paperToggle: {
+    color: ACCENT,
+    fontFamily: 'monospace',
+    fontWeight: '700',
+  },
+  paperLink: {
+    color: colors.textMuted,
+    fontSize: 12,
+    textDecorationLine: 'underline',
+  },
+  paperNote: {
+    color: colors.textMuted,
+    fontSize: 11,
+    marginTop: 4,
   },
   hintToggle: {
     color: ACCENT,
