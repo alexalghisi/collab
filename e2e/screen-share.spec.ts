@@ -131,3 +131,61 @@ test('on a phone the floating shared screen expands from its button', async ({ b
   await expect(guest.getByLabel('Exit expanded view')).toBeVisible();
   await expect.poll(async () => (await largestVideo(guest)).width).toBe(phone.width);
 });
+
+test('a viewer draws over the shared screen and the presenter sees it live', async ({
+  browser,
+}) => {
+  const host = await signedIn(browser, 'Host');
+  await host.goto('/');
+  await host.getByText('New meeting').first().click();
+  await host.waitForURL(/room=/);
+  const roomId = new URL(host.url()).searchParams.get('room') ?? '';
+
+  const guest = await signedIn(browser, 'Guest');
+  await guest.goto('/');
+  await guest.getByPlaceholder('Meeting ID from an invite').fill(roomId);
+  await guest.getByRole('button', { name: 'Join', exact: true }).click();
+  await expect(guest.getByLabel('Expand Host')).toBeVisible();
+
+  await host.getByRole('button', { name: 'Share screen', exact: true }).click();
+  await expect(guest.getByText('Sharing')).toBeVisible();
+  await expect.poll(async () => (await largestVideo(guest)).width).toBeGreaterThan(900);
+
+  await guest.getByRole('button', { name: 'Draw on screen' }).click();
+  const canvas = guest.locator('[data-testid^="screen-ink-"]').first();
+  const box = await canvas.boundingBox();
+  if (!box) {
+    throw new Error('no ink layer');
+  }
+  await guest.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.4);
+  await guest.mouse.down();
+  for (let step = 1; step <= 10; step++) {
+    await guest.mouse.move(box.x + box.width * (0.3 + step * 0.03), box.y + box.height * 0.5);
+  }
+  await guest.mouse.up();
+
+  const guestMarks = guest.locator('[data-testid^="screen-ink-"] path[data-ink]');
+  const hostMarks = host.locator('[data-testid^="screen-ink-"] path[data-ink]');
+  await expect(guestMarks).toHaveCount(1);
+  await expect(hostMarks).toHaveCount(1);
+
+  // The presenter can mark up their own screen too, and the viewer sees that.
+  await host.getByRole('button', { name: 'Draw on screen' }).click();
+  const own = host.locator('[data-testid^="screen-ink-"]').first();
+  const ownBox = await own.boundingBox();
+  if (!ownBox) {
+    throw new Error('no ink layer on the presenter tile');
+  }
+  await host.mouse.move(ownBox.x + ownBox.width * 0.5, ownBox.y + ownBox.height * 0.2);
+  await host.mouse.down();
+  await host.mouse.move(ownBox.x + ownBox.width * 0.6, ownBox.y + ownBox.height * 0.3);
+  await host.mouse.up();
+  await expect(guestMarks).toHaveCount(2);
+
+  await guest.getByRole('button', { name: 'Clear drawings' }).click();
+  await expect(guestMarks).toHaveCount(0);
+  await expect(hostMarks).toHaveCount(0);
+
+  await host.getByRole('button', { name: 'Stop share', exact: true }).click();
+  await expect(guest.locator('[data-testid^="screen-ink-"]')).toHaveCount(0);
+});

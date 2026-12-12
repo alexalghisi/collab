@@ -17,6 +17,7 @@ import {
 import type { FileAttachment } from '../../src/files/attachments';
 import { normalizeTranscriptSegment, type TranscriptSegment } from '../../src/transcript/segments';
 import { normalizeBoardFile } from '../../src/whiteboard/boardFiles';
+import { normalizeScreenInk } from '../../src/screenInk/screenInk';
 import {
   applyBoardMove,
   MAX_BOARD_ITEMS,
@@ -631,6 +632,21 @@ function registerSocket(
     if (room && socket.data.roomId) {
       room.strokes.push(stroke);
       socket.to(socket.data.roomId).emit('board:stroke', stroke);
+    }
+  });
+
+  socket.on('screen:ink', (draft) => {
+    const { roomId } = socket.data;
+    const ink = normalizeScreenInk(draft, socket.id);
+    if (roomId && ink) {
+      socket.to(roomId).emit('screen:ink', ink);
+    }
+  });
+
+  socket.on('screen:ink-clear', (targetPeerId) => {
+    const { roomId } = socket.data;
+    if (roomId && typeof targetPeerId === 'string' && targetPeerId !== '') {
+      socket.to(roomId).emit('screen:ink-clear', { targetPeerId, peerId: socket.id });
     }
   });
 

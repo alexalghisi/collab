@@ -1,3 +1,11 @@
+import {
+  addInk,
+  clearInk,
+  normalizeScreenInk,
+  pruneInk,
+  type ScreenInkDraft,
+  type ScreenInkState,
+} from '../screenInk/screenInk';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { randomUUID } from 'expo-crypto';
 import type { StructuredAction } from '../assistant/types';
@@ -141,6 +149,8 @@ export interface CollabSession {
   readonly linkQuality: Readonly<Record<string, LinkQuality>>;
   readonly messages: ChatMessage[];
   readonly strokes: Stroke[];
+  /** Marks drawn over each shared screen, keyed by the sharer's peer id. */
+  readonly screenInk: ScreenInkState;
   readonly boardFiles: BoardFile[];
   readonly boardItems: BoardItem[];
   /** Spoken turns in this room, oldest first. */
@@ -205,6 +215,9 @@ export interface CollabSession {
   /** Delivers an email invite for this meeting. */
   sendInvite: (input: string) => Promise<ParsedContact>;
   addStroke: (stroke: Omit<Stroke, 'id' | 'peerId'>) => string;
+  /** Draws over a shared screen; everyone in the room, the sharer included, sees it live. */
+  addScreenInk: (draft: Omit<ScreenInkDraft, 'id'>) => void;
+  clearScreenInk: (targetPeerId: string) => void;
   addBoardFile: (item: Omit<BoardFile, 'id' | 'peerId'>) => string | null;
   saveBoardItem: (item: Omit<BoardItem, 'id' | 'peerId'> & { id?: string }) => string | null;
   moveBoardEntry: (move: BoardMove, announce?: boolean) => void;
@@ -292,6 +305,7 @@ export function useCollabSession(createSignaling: SignalingFactory): CollabSessi
   const [noiseSuppression, setNoiseSuppression] = useState(RNNOISE_ON_BY_DEFAULT);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [strokes, setStrokes] = useState<Stroke[]>([]);
+  const [screenInk, setScreenInk] = useState<ScreenInkState>(() => new Map());
   const [boardFiles, setBoardFiles] = useState<BoardFile[]>([]);
   const [boardItems, setBoardItems] = useState<BoardItem[]>([]);
   const [transcript, setTranscript] = useState<TranscriptSegment[]>([]);
@@ -651,6 +665,12 @@ export function useCollabSession(createSignaling: SignalingFactory): CollabSessi
           saveRoomSnapshot(nextRoomId, { strokes: next });
           return next;
         });
+      });
+      signaling.on('screen:ink', (ink) => {
+        setScreenInk((current) => addInk(current, ink));
+      });
+      signaling.on('screen:ink-clear', ({ targetPeerId }) => {
+        setScreenInk((current) => clearInk(current, targetPeerId));
       });
       signaling.on('board:file', (item) => {
         setBoardFiles((current) => upsertById(current, item));
@@ -1439,6 +1459,34 @@ export function useCollabSession(createSignaling: SignalingFactory): CollabSessi
     [selfPeerId],
   );
 
+  const addScreenInk = useCallback(
+    (draft: Omit<ScreenInkDraft, 'id'>) => {
+      const ink = normalizeScreenInk({ ...draft, id: randomUUID() }, selfPeerId ?? 'self');
+      if (!ink) {
+        return;
+      }
+      setScreenInk((current) => addInk(current, ink));
+      signalingRef.current?.emit('screen:ink', ink);
+    },
+    [selfPeerId],
+  );
+
+  const clearScreenInk = useCallback((targetPeerId: string) => {
+    setScreenInk((current) => clearInk(current, targetPeerId));
+    signalingRef.current?.emit('screen:ink-clear', targetPeerId);
+  }, []);
+
+  // Marks belong to one share: once it stops, they go.
+  useEffect(() => {
+    const sharing = new Set(
+      participants.filter(({ state }) => state.screenSharing).map(({ peerId }) => peerId),
+    );
+    if (self.screenSharing && selfPeerId) {
+      sharing.add(selfPeerId);
+    }
+    setScreenInk((current) => pruneInk(current, sharing));
+  }, [participants, self.screenSharing, selfPeerId]);
+
   const addBoardFile = useCallback(
     (draft: Omit<BoardFile, 'id' | 'peerId'>) => {
       const item = normalizeBoardFile(
@@ -1963,6 +2011,7 @@ export function useCollabSession(createSignaling: SignalingFactory): CollabSessi
     linkQuality,
     messages,
     strokes,
+    screenInk,
     boardFiles,
     boardItems,
     transcript,
@@ -2013,6 +2062,8 @@ export function useCollabSession(createSignaling: SignalingFactory): CollabSessi
     shareFile,
     sendInvite,
     addStroke,
+    addScreenInk,
+    clearScreenInk,
     addBoardFile,
     saveBoardItem,
     moveBoardEntry,
