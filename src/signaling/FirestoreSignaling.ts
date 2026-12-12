@@ -1,3 +1,4 @@
+import { normalizeScreenInk, type ScreenInk } from '../screenInk/screenInk';
 import {
   addDoc,
   collection,
@@ -128,12 +129,13 @@ interface WaitingDoc {
   readonly decision?: 'admitted' | 'denied';
 }
 
-type SignalType = 'offer' | 'answer' | 'ice' | 'command';
+type SignalType = 'offer' | 'answer' | 'ice' | 'command' | 'ink' | 'ink-clear';
 
 interface SignalDoc {
   readonly from: string;
   readonly type: SignalType;
-  readonly payload: RTCSessionDescriptionInit | RTCIceCandidateInit | HostCommand;
+  readonly payload:
+    RTCSessionDescriptionInit | RTCIceCandidateInit | HostCommand | ScreenInk | string;
   readonly createdAt: number;
 }
 
@@ -249,6 +251,13 @@ class FirestoreChannel implements SignalingChannel {
     'board:stroke': (stroke) => {
       void setDoc(doc(this.strokes, stroke.id), stroke);
     },
+    'screen:ink': (draft) => {
+      const ink = normalizeScreenInk(draft, this.peerId);
+      if (ink) {
+        this.sendToOthers('ink', ink);
+      }
+    },
+    'screen:ink-clear': (targetPeerId) => this.sendToOthers('ink-clear', targetPeerId),
     'board:file': (item) => {
       void setDoc(doc(this.boardFiles, item.id), item);
     },
@@ -483,6 +492,17 @@ class FirestoreChannel implements SignalingChannel {
 
   private inboxOf(peerId: string): CollectionReference {
     return collection(this.participants, peerId, 'inbox');
+  }
+
+  /** Ink is short-lived, so it travels peer to peer through the inboxes, not a stored collection. */
+  private sendToOthers(type: 'ink' | 'ink-clear', payload: ScreenInk | string): void {
+    void getDocs(this.participants).then((snapshot) => {
+      for (const participant of snapshot.docs) {
+        if (participant.id !== this.peerId) {
+          this.sendSignal(participant.id, type, payload);
+        }
+      }
+    });
   }
 
   private sendSignal(targetPeerId: string, type: SignalType, payload: SignalDoc['payload']): void {
@@ -1080,6 +1100,18 @@ class FirestoreChannel implements SignalingChannel {
 
   private deliver({ from, type, payload }: SignalDoc): void {
     switch (type) {
+      case 'ink': {
+        const ink = normalizeScreenInk(payload, from);
+        if (ink) {
+          this.emitter.dispatch('screen:ink', ink);
+        }
+        return;
+      }
+      case 'ink-clear':
+        if (typeof payload === 'string') {
+          this.emitter.dispatch('screen:ink-clear', { targetPeerId: payload, peerId: from });
+        }
+        return;
       case 'command':
         this.emitter.dispatch('host:command', payload as HostCommand);
         return;
