@@ -38,6 +38,24 @@ describe('syncRoomPeers', () => {
   });
 });
 
+describe('syncRoomPeers after the server restarted', () => {
+  it('drops the old tile of someone who reconnected, so nobody shows up twice', () => {
+    const before = [
+      { peerId: 'old-george', displayName: 'george', state: INITIAL_PEER_STATE, stream },
+    ];
+    const next = syncRoomPeers(before, [
+      { peerId: 'new-george', displayName: 'george', joinedAt: 2, state: INITIAL_PEER_STATE },
+    ]);
+
+    expect(next.map((p) => p.peerId)).toEqual(['new-george']);
+  });
+
+  it('drops named tiles the server no longer lists, even with a live stream', () => {
+    const before = [{ peerId: 'gone', displayName: 'Bea', state: INITIAL_PEER_STATE, stream }];
+    expect(syncRoomPeers(before, [])).toEqual([]);
+  });
+});
+
 describe('joinRemotePeer', () => {
   it('does not drop a stream that landed before peer:joined', () => {
     const early = rememberRemoteStream([], 'peer-b', stream);

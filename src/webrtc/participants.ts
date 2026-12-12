@@ -36,9 +36,15 @@ export function syncRoomPeers(
       stream: existing?.stream,
     };
   });
+  // The server's list is the truth. The only tile kept outside it is a stream that
+  // arrived before its peer was listed (no name yet). A named tile the server no
+  // longer lists is someone who already left, for example the old connection of a
+  // person who reconnected after the server restarted: keeping it shows them twice.
   const extras = current.filter(
     (participant) =>
-      Boolean(participant.stream) && !listed.some((peer) => peer.peerId === participant.peerId),
+      Boolean(participant.stream) &&
+      participant.displayName === '' &&
+      !listed.some((peer) => peer.peerId === participant.peerId),
   );
   return [...listed, ...extras];
 }
