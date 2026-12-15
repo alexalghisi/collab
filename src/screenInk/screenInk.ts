@@ -9,18 +9,28 @@ export interface ScreenInk {
   readonly peerId: string;
   /** Whose shared screen the stroke belongs to. */
   readonly targetPeerId: string;
+  /**
+   * The pen stroke this piece belongs to. Long strokes travel in pieces, and the
+   * eraser removes the whole stroke at once. Defaults to `id`.
+   */
+  readonly strokeId: string;
   readonly color: string;
   readonly width: number;
   /** Flat x,y pairs in 0..1. */
   readonly points: readonly number[];
 }
 
-export type ScreenInkDraft = Omit<ScreenInk, 'peerId'>;
+export type ScreenInkDraft = Omit<ScreenInk, 'peerId' | 'strokeId'> & {
+  readonly strokeId?: string;
+};
 export type ScreenInkState = ReadonlyMap<string, readonly ScreenInk[]>;
 
 export const MAX_INK_POINTS = 2000;
 export const MAX_INKS_PER_SCREEN = 400;
 export const INK_COLORS = ['#ff3b30', '#ffcc00', '#34c759', '#0a84ff', '#ffffff'] as const;
+/** Thin, medium and thick pens. */
+export const INK_WIDTHS = [3, 6, 12] as const;
+export const MAX_ERASE_IDS = 400;
 
 const ID = /^[\w-]{1,64}$/;
 const COLOR = /^#[0-9a-f]{6}$/i;
@@ -53,6 +63,7 @@ export function normalizeScreenInk(input: unknown, peerId: string): ScreenInk | 
     id: d.id,
     peerId,
     targetPeerId: d.targetPeerId,
+    strokeId: typeof d.strokeId === 'string' && ID.test(d.strokeId) ? d.strokeId : d.id,
     color: d.color,
     width: Math.min(16, Math.max(1, width)),
     points,
@@ -80,6 +91,100 @@ export function clearInk(state: ScreenInkState, targetPeerId: string): ScreenInk
   const next = new Map(state);
   next.delete(targetPeerId);
   return next;
+}
+
+export interface ScreenInkErase {
+  readonly targetPeerId: string;
+  readonly strokeIds: readonly string[];
+}
+
+/** Validates an eraser request from the network; returns null for anything malformed. */
+export function normalizeInkErase(input: unknown): ScreenInkErase | null {
+  if (typeof input !== 'object' || input === null) {
+    return null;
+  }
+  const d = input as Partial<Record<keyof ScreenInkErase, unknown>>;
+  if (typeof d.targetPeerId !== 'string' || d.targetPeerId === '' || d.targetPeerId.length > 128) {
+    return null;
+  }
+  if (!Array.isArray(d.strokeIds)) {
+    return null;
+  }
+  const strokeIds = d.strokeIds
+    .filter((id): id is string => typeof id === 'string' && ID.test(id))
+    .slice(0, MAX_ERASE_IDS);
+  return strokeIds.length > 0 ? { targetPeerId: d.targetPeerId, strokeIds } : null;
+}
+
+/** Removes whole strokes from one shared screen. */
+export function eraseInk(
+  state: ScreenInkState,
+  targetPeerId: string,
+  strokeIds: readonly string[],
+): ScreenInkState {
+  const current = state.get(targetPeerId);
+  if (!current) {
+    return state;
+  }
+  const gone = new Set(strokeIds);
+  const kept = current.filter((ink) => !gone.has(ink.strokeId));
+  if (kept.length === current.length) {
+    return state;
+  }
+  const next = new Map(state);
+  if (kept.length === 0) {
+    next.delete(targetPeerId);
+  } else {
+    next.set(targetPeerId, kept);
+  }
+  return next;
+}
+
+function distanceToSegment(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const length = dx * dx + dy * dy;
+  const t = length === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / length));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+/**
+ * The strokes passing within `radius` pixels of a point in the box, for the eraser.
+ * Works in the painted video's pixels so the reach is the same on both axes.
+ */
+export function strokesNear(
+  inks: readonly ScreenInk[],
+  rect: Rect,
+  x: number,
+  y: number,
+  radius: number,
+): string[] {
+  const hits = new Set<string>();
+  for (const ink of inks) {
+    if (hits.has(ink.strokeId)) {
+      continue;
+    }
+    const reach = radius + ink.width / 2;
+    const p = ink.points;
+    for (let i = 0; i + 1 < p.length; i += 2) {
+      const ax = rect.x + (p[i] ?? 0) * rect.width;
+      const ay = rect.y + (p[i + 1] ?? 0) * rect.height;
+      const bx = i + 3 < p.length ? rect.x + (p[i + 2] ?? 0) * rect.width : ax;
+      const by = i + 3 < p.length ? rect.y + (p[i + 3] ?? 0) * rect.height : ay;
+      if (distanceToSegment(x, y, ax, ay, bx, by) <= reach) {
+        hits.add(ink.strokeId);
+        break;
+      }
+    }
+  }
+  return [...hits];
 }
 
 /** Forgets the ink of screens that are no longer shared. */

@@ -5,6 +5,9 @@ import {
   addInk,
   clearInk,
   containRect,
+  eraseInk,
+  normalizeInkErase,
+  strokesNear,
   toUnit,
   inksFor,
   normalizeScreenInk,
@@ -22,7 +25,11 @@ const draft = {
 
 describe('normalizeScreenInk', () => {
   it('stamps the sender and keeps a valid stroke', () => {
-    expect(normalizeScreenInk(draft, 'viewer')).toEqual({ ...draft, peerId: 'viewer' });
+    expect(normalizeScreenInk(draft, 'viewer')).toEqual({
+      ...draft,
+      peerId: 'viewer',
+      strokeId: 'a',
+    });
   });
 
   it('ignores a peerId the client claims and clamps points into the screen', () => {
@@ -60,6 +67,7 @@ describe('ink state', () => {
   const ink = (id: string, target = 'sharer', peerId = 'v') => ({
     ...draft,
     id,
+    strokeId: id,
     targetPeerId: target,
     peerId,
   });
@@ -106,5 +114,52 @@ describe('containRect', () => {
     const p = toUnit(rect, 200, 87.5 + 225 / 2);
     expect(p).toEqual([0.5, 0.5]);
     expect(toUnit(rect, -50, 1000)).toEqual([0, 1]);
+  });
+});
+
+describe('eraser', () => {
+  const piece = (id: string, strokeId: string, points: number[]) =>
+    normalizeScreenInk({ ...draft, id, strokeId, points }, 'v')!;
+
+  it('keeps the stroke id a piece belongs to, defaulting to its own id', () => {
+    expect(piece('p1', 'line', [0, 0, 1, 1]).strokeId).toBe('line');
+    expect(normalizeScreenInk({ ...draft, strokeId: 'bad id!' }, 'v')?.strokeId).toBe('a');
+  });
+
+  it('removes every piece of an erased stroke and nothing else', () => {
+    let s: ScreenInkState = new Map();
+    s = addInk(s, piece('p1', 'line', [0, 0, 0.5, 0.5]));
+    s = addInk(s, piece('p2', 'line', [0.5, 0.5, 1, 1]));
+    s = addInk(s, piece('p3', 'other', [0, 1, 1, 0]));
+    const after = eraseInk(s, 'sharer', ['line']);
+    expect(inksFor(after, 'sharer').map((i) => i.id)).toEqual(['p3']);
+    expect(inksFor(eraseInk(after, 'sharer', ['other']), 'sharer')).toEqual([]);
+    expect(eraseInk(s, 'sharer', ['missing'])).toBe(s);
+  });
+
+  it('finds the strokes under the pointer, in painted pixels', () => {
+    const rect = { x: 0, y: 0, width: 100, height: 100 };
+    const inks = [
+      piece('h', 'horizontal', [0.1, 0.5, 0.9, 0.5]),
+      piece('v', 'vertical', [0.2, 0.1, 0.2, 0.9]),
+    ];
+    expect(strokesNear(inks, rect, 50, 52, 3)).toEqual(['horizontal']);
+    expect(strokesNear(inks, rect, 20, 50, 3).sort()).toEqual(['horizontal', 'vertical']);
+    expect(strokesNear(inks, rect, 60, 80, 3)).toEqual([]);
+  });
+
+  it('validates erase requests from the network', () => {
+    expect(normalizeInkErase({ targetPeerId: 's', strokeIds: ['a', 'b c', 5] })).toEqual({
+      targetPeerId: 's',
+      strokeIds: ['a'],
+    });
+    for (const bad of [
+      null,
+      {},
+      { targetPeerId: '', strokeIds: ['a'] },
+      { targetPeerId: 's', strokeIds: [] },
+    ]) {
+      expect(normalizeInkErase(bad)).toBeNull();
+    }
   });
 });
