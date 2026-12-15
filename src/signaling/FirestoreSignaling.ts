@@ -1,4 +1,9 @@
-import { normalizeScreenInk, type ScreenInk } from '../screenInk/screenInk';
+import {
+  normalizeInkErase,
+  normalizeScreenInk,
+  type ScreenInk,
+  type ScreenInkErase,
+} from '../screenInk/screenInk';
 import {
   addDoc,
   collection,
@@ -129,13 +134,18 @@ interface WaitingDoc {
   readonly decision?: 'admitted' | 'denied';
 }
 
-type SignalType = 'offer' | 'answer' | 'ice' | 'command' | 'ink' | 'ink-clear';
+type SignalType = 'offer' | 'answer' | 'ice' | 'command' | 'ink' | 'ink-clear' | 'ink-erase';
 
 interface SignalDoc {
   readonly from: string;
   readonly type: SignalType;
   readonly payload:
-    RTCSessionDescriptionInit | RTCIceCandidateInit | HostCommand | ScreenInk | string;
+    | RTCSessionDescriptionInit
+    | RTCIceCandidateInit
+    | HostCommand
+    | ScreenInk
+    | ScreenInkErase
+    | string;
   readonly createdAt: number;
 }
 
@@ -258,6 +268,12 @@ class FirestoreChannel implements SignalingChannel {
       }
     },
     'screen:ink-clear': (targetPeerId) => this.sendToOthers('ink-clear', targetPeerId),
+    'screen:ink-erase': (request) => {
+      const erase = normalizeInkErase(request);
+      if (erase) {
+        this.sendToOthers('ink-erase', erase);
+      }
+    },
     'board:file': (item) => {
       void setDoc(doc(this.boardFiles, item.id), item);
     },
@@ -495,7 +511,10 @@ class FirestoreChannel implements SignalingChannel {
   }
 
   /** Ink is short-lived, so it travels peer to peer through the inboxes, not a stored collection. */
-  private sendToOthers(type: 'ink' | 'ink-clear', payload: ScreenInk | string): void {
+  private sendToOthers(
+    type: 'ink' | 'ink-clear' | 'ink-erase',
+    payload: ScreenInk | ScreenInkErase | string,
+  ): void {
     void getDocs(this.participants).then((snapshot) => {
       for (const participant of snapshot.docs) {
         if (participant.id !== this.peerId) {
@@ -1112,6 +1131,13 @@ class FirestoreChannel implements SignalingChannel {
           this.emitter.dispatch('screen:ink-clear', { targetPeerId: payload, peerId: from });
         }
         return;
+      case 'ink-erase': {
+        const erase = normalizeInkErase(payload);
+        if (erase) {
+          this.emitter.dispatch('screen:ink-erase', { ...erase, peerId: from });
+        }
+        return;
+      }
       case 'command':
         this.emitter.dispatch('host:command', payload as HostCommand);
         return;
