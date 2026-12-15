@@ -152,6 +152,9 @@ test('a viewer draws over the shared screen and the presenter sees it live', asy
   await expect.poll(async () => (await largestVideo(guest)).width).toBeGreaterThan(900);
 
   await guest.getByRole('button', { name: 'Draw on screen' }).click();
+  // Pen size cycles thin → medium → thick.
+  await guest.getByRole('button', { name: 'Pen size' }).click();
+  await guest.getByRole('button', { name: 'Pen size' }).click();
   const canvas = guest.locator('[data-testid^="screen-ink-"]').first();
   const box = await canvas.boundingBox();
   if (!box) {
@@ -168,6 +171,7 @@ test('a viewer draws over the shared screen and the presenter sees it live', asy
   const hostMarks = host.locator('[data-testid^="screen-ink-"] path[data-ink]');
   await expect(guestMarks).toHaveCount(1);
   await expect(hostMarks).toHaveCount(1);
+  await expect(hostMarks.first()).toHaveAttribute('stroke-width', '12');
 
   // The presenter can mark up their own screen too, and the viewer sees that.
   await host.getByRole('button', { name: 'Draw on screen' }).click();
@@ -181,6 +185,15 @@ test('a viewer draws over the shared screen and the presenter sees it live', asy
   await host.mouse.move(ownBox.x + ownBox.width * 0.6, ownBox.y + ownBox.height * 0.3);
   await host.mouse.up();
   await expect(guestMarks).toHaveCount(2);
+
+  // The eraser rubs out one line, on both sides, and leaves the other.
+  await guest.getByRole('button', { name: 'Eraser' }).click();
+  await guest.mouse.move(box.x + box.width * 0.45, box.y + box.height * 0.45);
+  await guest.mouse.down();
+  await guest.mouse.move(box.x + box.width * 0.45, box.y + box.height * 0.55, { steps: 8 });
+  await guest.mouse.up();
+  await expect(guestMarks).toHaveCount(1);
+  await expect(hostMarks).toHaveCount(1);
 
   await guest.getByRole('button', { name: 'Clear drawings' }).click();
   await expect(guestMarks).toHaveCount(0);
