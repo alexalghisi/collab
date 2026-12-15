@@ -1,8 +1,18 @@
 const crypto = require('node:crypto');
 const path = require('node:path');
-const { app, BrowserWindow, ipcMain, protocol, session } = require('electron');
+const {
+  app,
+  BrowserWindow,
+  desktopCapturer,
+  globalShortcut,
+  ipcMain,
+  protocol,
+  screen,
+  session,
+} = require('electron');
 
 const webDir = path.join(__dirname, 'web');
+const overlayPage = path.join(__dirname, 'overlay.html');
 const DEFAULT_CLIENT_ID =
   '560742571865-eqeojukg2kqm2gmaumm79n2606e75pus.apps.googleusercontent.com';
 const REDIRECT_URI = 'https://alexalghisi.github.io/collab';
@@ -130,8 +140,133 @@ function performGoogleOAuth({
 function serveWebFolder() {
   protocol.interceptFileProtocol('file', (request, callback) => {
     const requested = decodeURIComponent(new URL(request.url).pathname);
-    callback({ path: requested.startsWith(webDir) ? requested : path.join(webDir, requested) });
+    const own = requested.startsWith(webDir) || requested === overlayPage;
+    callback({ path: own ? requested : path.join(webDir, requested) });
   });
+}
+
+let mainWindow = null;
+let overlayWindow = null;
+/** The monitor being shared; the ink overlay covers exactly this one. */
+let sharedDisplay = null;
+const DRAW_SHORTCUT = 'CommandOrControl+Shift+D';
+
+function displayOfMainWindow() {
+  return mainWindow && !mainWindow.isDestroyed()
+    ? screen.getDisplayMatching(mainWindow.getBounds())
+    : screen.getPrimaryDisplay();
+}
+
+/**
+ * Electron has no browser picker for getDisplayMedia. Share the whole monitor the
+ * Collab window is on, so the ink overlay can sit on top of exactly what others see.
+ */
+function handleScreenShare() {
+  session.defaultSession.setDisplayMediaRequestHandler(async (_request, callback) => {
+    try {
+      const display = displayOfMainWindow();
+      const sources = await desktopCapturer.getSources({ types: ['screen'] });
+      const source =
+        sources.find((candidate) => candidate.display_id === String(display.id)) ?? sources[0];
+      if (!source) {
+        callback({});
+        return;
+      }
+      sharedDisplay =
+        screen.getAllDisplays().find((d) => String(d.id) === source.display_id) ?? display;
+      callback({ video: source });
+    } catch {
+      callback({});
+    }
+  });
+}
+
+function sendToOverlay(channel, payload) {
+  if (overlayWindow && !overlayWindow.isDestroyed()) {
+    overlayWindow.webContents.send(channel, payload);
+  }
+}
+
+function sendToMain(channel, payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(channel, payload);
+  }
+}
+
+/** A see-through, click-through window over the shared monitor that shows the marks. */
+function showOverlay() {
+  const display = sharedDisplay ?? displayOfMainWindow();
+  if (!overlayWindow || overlayWindow.isDestroyed()) {
+    overlayWindow = new BrowserWindow({
+      ...display.bounds,
+      transparent: true,
+      frame: false,
+      hasShadow: false,
+      resizable: false,
+      movable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      focusable: false,
+      enableLargerThanScreen: true,
+      backgroundColor: '#00000000',
+      webPreferences: {
+        preload: path.join(__dirname, 'overlay-preload.js'),
+        contextIsolation: true,
+        sandbox: true,
+        nodeIntegration: false,
+      },
+    });
+    overlayWindow.setAlwaysOnTop(true, 'screen-saver');
+    overlayWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    overlayWindow.setIgnoreMouseEvents(true, { forward: true });
+    // Keep the overlay itself out of the capture: viewers already draw the marks themselves.
+    overlayWindow.setContentProtection(true);
+    overlayWindow.loadFile(overlayPage);
+    overlayWindow.webContents.on('did-finish-load', () =>
+      sendToOverlay('overlay:display', display.bounds),
+    );
+    overlayWindow.on('closed', () => {
+      overlayWindow = null;
+    });
+  }
+  overlayWindow.setBounds(display.bounds);
+  sendToOverlay('overlay:display', display.bounds);
+  overlayWindow.showInactive();
+  if (!globalShortcut.isRegistered(DRAW_SHORTCUT)) {
+    globalShortcut.register(DRAW_SHORTCUT, () => sendToOverlay('overlay:toggle-draw'));
+  }
+}
+
+function hideOverlay() {
+  globalShortcut.unregister(DRAW_SHORTCUT);
+  if (overlayWindow && !overlayWindow.isDestroyed()) {
+    overlayWindow.close();
+  }
+  overlayWindow = null;
+  sharedDisplay = null;
+}
+
+function handleOverlay() {
+  const fromMain = (event) => mainWindow && event.sender === mainWindow.webContents;
+  const fromOverlay = (event) => overlayWindow && event.sender === overlayWindow.webContents;
+
+  ipcMain.on('overlay:show', (event) => fromMain(event) && showOverlay());
+  ipcMain.on('overlay:hide', (event) => fromMain(event) && hideOverlay());
+  ipcMain.on('overlay:inks', (event, inks) => {
+    if (fromMain(event) && Array.isArray(inks)) {
+      sendToOverlay('overlay:inks', inks);
+    }
+  });
+  ipcMain.on('overlay:interactive', (event, on) => {
+    if (fromOverlay(event)) {
+      overlayWindow.setIgnoreMouseEvents(!on, { forward: true });
+    }
+  });
+  for (const channel of ['overlay:draw', 'overlay:erase', 'overlay:clear']) {
+    ipcMain.on(channel, (event, payload) => fromOverlay(event) && sendToMain(channel, payload));
+  }
 }
 
 function createWindow() {
@@ -147,6 +282,13 @@ function createWindow() {
     },
   });
 
+  mainWindow = window;
+  window.on('closed', () => {
+    if (mainWindow === window) {
+      mainWindow = null;
+      hideOverlay();
+    }
+  });
   window.loadFile(path.join(webDir, 'index.html'));
 }
 
@@ -155,6 +297,8 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
     callback(permission === 'media');
   });
+  handleScreenShare();
+  handleOverlay();
 
   ipcMain.handle('auth:google', async (_event, clientId) => {
     return performGoogleOAuth({
@@ -183,6 +327,8 @@ app.whenReady().then(() => {
     }
   });
 });
+
+app.on('will-quit', () => globalShortcut.unregisterAll());
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
