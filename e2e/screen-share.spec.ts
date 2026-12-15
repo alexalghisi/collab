@@ -182,10 +182,98 @@ test('a viewer draws over the shared screen and the presenter sees it live', asy
   await host.mouse.up();
   await expect(guestMarks).toHaveCount(2);
 
+  // The eraser rubs out just the mark it passes over, for everyone.
+  await guest.getByRole('button', { name: 'Eraser' }).click();
+  await guest.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.5);
+  await guest.mouse.down();
+  await guest.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.5, { steps: 8 });
+  await guest.mouse.up();
+  await expect(guestMarks).toHaveCount(1);
+  await expect(hostMarks).toHaveCount(1);
+
+  // Colour and size travel with the stroke.
+  await guest.getByRole('button', { name: 'Ink colour #34c759' }).click();
+  await guest.getByRole('button', { name: 'Pen size 8' }).click();
+  await guest.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.8);
+  await guest.mouse.down();
+  await guest.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.8, { steps: 5 });
+  await guest.mouse.up();
+  await expect(hostMarks).toHaveCount(2);
+  await expect(hostMarks.last()).toHaveAttribute('stroke', '#34c759');
+  await expect(hostMarks.last()).toHaveAttribute('stroke-width', '8');
+
   await guest.getByRole('button', { name: 'Clear drawings' }).click();
   await expect(guestMarks).toHaveCount(0);
   await expect(hostMarks).toHaveCount(0);
 
   await host.getByRole('button', { name: 'Stop share', exact: true }).click();
   await expect(guest.locator('[data-testid^="screen-ink-"]')).toHaveCount(0);
+});
+
+test('the presenter floats their screen with the drawings and can draw there too', async ({
+  browser,
+}) => {
+  const host = await signedIn(browser, 'Host');
+  // Headless Chromium has no Document Picture-in-Picture; a popup stands in for it.
+  await host.addInitScript(() => {
+    Object.defineProperty(window, 'documentPictureInPicture', {
+      value: {
+        requestWindow: async () => window.open('', 'collab-float', 'width=640,height=400'),
+      },
+    });
+  });
+  await host.goto('/');
+  await host.getByText('New meeting').first().click();
+  await host.waitForURL(/room=/);
+  const roomId = new URL(host.url()).searchParams.get('room') ?? '';
+
+  const guest = await signedIn(browser, 'Guest');
+  await guest.goto('/');
+  await guest.getByPlaceholder('Meeting ID from an invite').fill(roomId);
+  await guest.getByRole('button', { name: 'Join', exact: true }).click();
+  await expect(guest.getByLabel('Expand Host')).toBeVisible();
+
+  await host.getByRole('button', { name: 'Share screen', exact: true }).click();
+  await expect(guest.getByText('Sharing')).toBeVisible();
+
+  const popup = host.waitForEvent('popup');
+  await host
+    .getByRole('button', { name: 'Show my screen with drawings in a floating window' })
+    .click();
+  const float = await popup;
+  const floatLayer = float.locator('[data-testid^="screen-ink-"]');
+  await expect(floatLayer).toHaveCount(1);
+  await expect
+    .poll(() => float.evaluate(() => document.querySelector('video')?.videoWidth ?? 0))
+    .toBeGreaterThan(0);
+
+  // A viewer's mark shows up in the floating window.
+  await guest.getByRole('button', { name: 'Draw on screen' }).click();
+  const canvas = guest.locator('[data-testid^="screen-ink-"]').first();
+  const box = await canvas.boundingBox();
+  if (!box) {
+    throw new Error('no ink layer');
+  }
+  await guest.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.4);
+  await guest.mouse.down();
+  await guest.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.5, { steps: 8 });
+  await guest.mouse.up();
+  await expect(floatLayer.locator('path[data-ink]')).toHaveCount(1);
+
+  // The presenter draws in the floating window and the viewer sees it.
+  await float.getByRole('button', { name: 'Draw on screen' }).click();
+  const floatBox = await floatLayer.boundingBox();
+  if (!floatBox) {
+    throw new Error('no ink layer in the floating window');
+  }
+  await float.mouse.move(floatBox.x + floatBox.width * 0.4, floatBox.y + floatBox.height * 0.7);
+  await float.mouse.down();
+  await float.mouse.move(floatBox.x + floatBox.width * 0.7, floatBox.y + floatBox.height * 0.8, {
+    steps: 6,
+  });
+  await float.mouse.up();
+  await expect(guest.locator('[data-testid^="screen-ink-"] path[data-ink]')).toHaveCount(2);
+
+  await host.getByRole('button', { name: 'Stop share', exact: true }).click();
+  await expect.poll(() => float.isClosed()).toBe(true);
 });
