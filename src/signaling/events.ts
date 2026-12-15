@@ -13,7 +13,7 @@ import type {
   AssistantFailure,
   AssistantToken,
 } from '../assistant/types';
-import type { ScreenInk } from '../screenInk/screenInk';
+import type { ScreenInk, ScreenInkErase } from '../screenInk/screenInk';
 import type { TranscriptSegment } from '../transcript/segments';
 
 /** Presence flags every participant broadcasts to the room. */
@@ -300,6 +300,8 @@ export interface ClientToServerEvents {
   'screen:ink': (ink: ScreenInk) => void;
   /** Wipes every mark on the given participant's shared screen. */
   'screen:ink-clear': (targetPeerId: string) => void;
+  /** Rubs out some marks on the given participant's shared screen. */
+  'screen:ink-erase': (erase: ScreenInkErase) => void;
   /** Base64-encoded Yjs document update for the shared code editor. */
   'code:update': (update: string) => void;
   /** Base64-encoded Yjs awareness update: cursors, selections and editor presence. */
@@ -323,9 +325,14 @@ export interface ScreenInkClear {
   readonly peerId: string;
 }
 
+export interface ScreenInkErased extends ScreenInkErase {
+  readonly peerId: string;
+}
+
 export interface ServerToClientEvents {
   'screen:ink': (ink: ScreenInk) => void;
   'screen:ink-clear': (payload: ScreenInkClear) => void;
+  'screen:ink-erase': (payload: ScreenInkErased) => void;
   'room:joined': (payload: RoomJoinedPayload) => void;
   'room:host': (hostPeerId: string) => void;
   'peer:joined': (peer: PeerInfo) => void;

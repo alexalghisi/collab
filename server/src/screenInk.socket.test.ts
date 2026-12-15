@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ScreenInk } from '../../src/screenInk/screenInk';
-import type { ScreenInkClear } from '../../src/signaling/events';
+import type { ScreenInkClear, ScreenInkErased } from '../../src/signaling/events';
 import { settle, startRoomServer, type RoomServer } from '../../src/testing/roomServer';
 
 describe('drawing over a shared screen', () => {
@@ -55,6 +55,24 @@ describe('drawing over a shared screen', () => {
     expect(seen).toEqual([]);
     expect(cleared).toEqual([
       { targetPeerId: sharer.joined.selfPeerId, peerId: viewer.joined.selfPeerId },
+    ]);
+  });
+
+  it('relays an eraser stroke to everyone, stamped with who erased', async () => {
+    const sharer = await server.join('a', 'Ada', roomId);
+    const viewer = await server.join('b', 'Linus', roomId);
+    const erased: ScreenInkErased[] = [];
+    viewer.channel.on('screen:ink-erase', (payload) => erased.push(payload));
+
+    sharer.channel.emit('screen:ink-erase', {
+      targetPeerId: sharer.joined.selfPeerId,
+      ids: ['ink-1', 'not an id!'],
+    });
+    sharer.channel.emit('screen:ink-erase', { targetPeerId: '', ids: ['x'] });
+    await settle();
+
+    expect(erased).toEqual([
+      { targetPeerId: sharer.joined.selfPeerId, ids: ['ink-1'], peerId: sharer.joined.selfPeerId },
     ]);
   });
 });

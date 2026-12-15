@@ -2,8 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   MAX_INK_POINTS,
   MAX_INKS_PER_SCREEN,
+  INK_COLORS,
+  INK_WIDTHS,
   addInk,
   clearInk,
+  eraseInk,
+  inksAt,
+  normalizeInkErase,
   containRect,
   toUnit,
   inksFor,
@@ -106,5 +111,60 @@ describe('containRect', () => {
     const p = toUnit(rect, 200, 87.5 + 225 / 2);
     expect(p).toEqual([0.5, 0.5]);
     expect(toUnit(rect, -50, 1000)).toEqual([0, 1]);
+  });
+});
+
+describe('erasing single marks', () => {
+  const a = normalizeScreenInk({ ...draft, id: 'a' }, 'viewer')!;
+  const b = normalizeScreenInk({ ...draft, id: 'b', points: [0.8, 0.8, 0.9, 0.9] }, 'viewer')!;
+  const state: ScreenInkState = addInk(addInk(new Map(), a), b);
+
+  it('removes only the named strokes', () => {
+    expect(inksFor(eraseInk(state, 'sharer', ['a']), 'sharer')).toEqual([b]);
+  });
+
+  it('forgets the screen once its last stroke is erased', () => {
+    expect(eraseInk(state, 'sharer', ['a', 'b']).has('sharer')).toBe(false);
+  });
+
+  it('keeps the same state when nothing matches', () => {
+    expect(eraseInk(state, 'sharer', ['zzz'])).toBe(state);
+    expect(eraseInk(state, 'other', ['a'])).toBe(state);
+  });
+
+  it('validates erase requests from the network', () => {
+    expect(normalizeInkErase({ targetPeerId: 's', ids: ['a', 'a', 'b', 7, 'bad id!'] })).toEqual({
+      targetPeerId: 's',
+      ids: ['a', 'b'],
+    });
+    for (const bad of [
+      null,
+      {},
+      { targetPeerId: '', ids: ['a'] },
+      { targetPeerId: 's', ids: [] },
+    ]) {
+      expect(normalizeInkErase(bad)).toBeNull();
+    }
+  });
+
+  it('finds the strokes under the eraser, in screen pixels', () => {
+    const rect = { x: 0, y: 0, width: 1000, height: 500 };
+    // Stroke a runs from (100,100) to (300,200).
+    expect(inksAt(rect, [a, b], 200, 150, 10)).toEqual(['a']);
+    expect(inksAt(rect, [a, b], 850, 425, 10)).toEqual(['b']);
+    expect(inksAt(rect, [a, b], 600, 100, 10)).toEqual([]);
+  });
+});
+
+describe('toolbar palette', () => {
+  it('offers distinct valid colours and pen sizes', () => {
+    expect(new Set(INK_COLORS).size).toBe(INK_COLORS.length);
+    expect(INK_COLORS.length).toBeGreaterThanOrEqual(8);
+    for (const colour of INK_COLORS) {
+      expect(normalizeScreenInk({ ...draft, color: colour }, 'v')?.color).toBe(colour);
+    }
+    for (const size of INK_WIDTHS) {
+      expect(normalizeScreenInk({ ...draft, width: size }, 'v')?.width).toBe(size);
+    }
   });
 });

@@ -20,7 +20,24 @@ export type ScreenInkState = ReadonlyMap<string, readonly ScreenInk[]>;
 
 export const MAX_INK_POINTS = 2000;
 export const MAX_INKS_PER_SCREEN = 400;
-export const INK_COLORS = ['#ff3b30', '#ffcc00', '#34c759', '#0a84ff', '#ffffff'] as const;
+export const INK_COLORS = [
+  '#ff3b30',
+  '#ff9500',
+  '#ffcc00',
+  '#34c759',
+  '#0a84ff',
+  '#bf5af2',
+  '#ffffff',
+  '#000000',
+] as const;
+/** Pen sizes offered in the toolbar, in CSS pixels. */
+export const INK_WIDTHS = [2, 4, 8] as const;
+
+/** Removes some strokes from one shared screen. */
+export interface ScreenInkErase {
+  readonly targetPeerId: string;
+  readonly ids: readonly string[];
+}
 
 const ID = /^[\w-]{1,64}$/;
 const COLOR = /^#[0-9a-f]{6}$/i;
@@ -73,6 +90,47 @@ export function addInk(state: ScreenInkState, ink: ScreenInk): ScreenInkState {
   return next;
 }
 
+/** Validates an erase request from the network; returns null for anything malformed. */
+export function normalizeInkErase(input: unknown): ScreenInkErase | null {
+  if (typeof input !== 'object' || input === null) {
+    return null;
+  }
+  const { targetPeerId, ids } = input as Partial<Record<keyof ScreenInkErase, unknown>>;
+  if (typeof targetPeerId !== 'string' || targetPeerId === '' || targetPeerId.length > 128) {
+    return null;
+  }
+  if (!Array.isArray(ids)) {
+    return null;
+  }
+  const valid = [
+    ...new Set(ids.filter((id): id is string => typeof id === 'string' && ID.test(id))),
+  ].slice(0, MAX_INKS_PER_SCREEN);
+  return valid.length > 0 ? { targetPeerId, ids: valid } : null;
+}
+
+export function eraseInk(
+  state: ScreenInkState,
+  targetPeerId: string,
+  ids: readonly string[],
+): ScreenInkState {
+  const current = state.get(targetPeerId);
+  if (!current || ids.length === 0) {
+    return state;
+  }
+  const gone = new Set(ids);
+  const kept = current.filter((ink) => !gone.has(ink.id));
+  if (kept.length === current.length) {
+    return state;
+  }
+  const next = new Map(state);
+  if (kept.length === 0) {
+    next.delete(targetPeerId);
+  } else {
+    next.set(targetPeerId, kept);
+  }
+  return next;
+}
+
 export function clearInk(state: ScreenInkState, targetPeerId: string): ScreenInkState {
   if (!state.has(targetPeerId)) {
     return state;
@@ -118,4 +176,49 @@ export function toUnit(rect: Rect, x: number, y: number): [number, number] {
     unit(rect.width > 0 ? (x - rect.x) / rect.width : 0),
     unit(rect.height > 0 ? (y - rect.y) / rect.height : 0),
   ];
+}
+
+function distanceToSegment(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+): number {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const length = dx * dx + dy * dy;
+  const t = length === 0 ? 0 : Math.min(1, Math.max(0, ((px - ax) * dx + (py - ay) * dy) / length));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+
+/**
+ * Strokes that pass within `radius` pixels of a point in the box, for the eraser.
+ * Works in screen pixels so the eraser feels the same size on every tile.
+ */
+export function inksAt(
+  rect: Rect,
+  inks: readonly ScreenInk[],
+  x: number,
+  y: number,
+  radius: number,
+): string[] {
+  const hits: string[] = [];
+  for (const ink of inks) {
+    const reach = radius + ink.width / 2;
+    const { points } = ink;
+    for (let i = 0; i + 1 < points.length; i += 2) {
+      const ax = rect.x + (points[i] ?? 0) * rect.width;
+      const ay = rect.y + (points[i + 1] ?? 0) * rect.height;
+      const hasNext = i + 3 < points.length;
+      const bx = hasNext ? rect.x + (points[i + 2] ?? 0) * rect.width : ax;
+      const by = hasNext ? rect.y + (points[i + 3] ?? 0) * rect.height : ay;
+      if (distanceToSegment(x, y, ax, ay, bx, by) <= reach) {
+        hits.push(ink.id);
+        break;
+      }
+    }
+  }
+  return hits;
 }

@@ -331,11 +331,13 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
 
   const spotlit = session.participants.find(({ peerId }) => peerId === spotlitPeerId) ?? null;
 
-  const inkFor = (targetPeerId: string) => ({
+  const inkFor = (targetPeerId: string, popOutStream?: MediaStream | null) => ({
     targetPeerId,
     inks: inksFor(session.screenInk, targetPeerId),
     onDraw: session.addScreenInk,
     onClear: () => session.clearScreenInk(targetPeerId),
+    onErase: (ids: readonly string[]) => session.eraseScreenInk(targetPeerId, ids),
+    popOutStream,
   });
 
   const remoteTile = (participant: Participant, fill: boolean): ReactNode => (
@@ -362,7 +364,7 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
             stream={session.localStream ?? undefined}
             isHost={session.hostPeerId === session.selfPeerId}
             mirror
-            ink={session.selfPeerId ? inkFor(session.selfPeerId) : undefined}
+            ink={session.selfPeerId ? inkFor(session.selfPeerId, session.localStream) : undefined}
           />,
         ],
         ...session.participants.map((participant): [string, ReactNode] => [
