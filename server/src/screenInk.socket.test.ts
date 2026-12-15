@@ -23,6 +23,7 @@ describe('drawing over a shared screen', () => {
 
     viewer.channel.emit('screen:ink', {
       id: 'ink-1',
+      strokeId: 'stroke-1',
       peerId: 'spoofed',
       targetPeerId: sharer.joined.selfPeerId,
       color: '#ff3b30',
@@ -55,6 +56,28 @@ describe('drawing over a shared screen', () => {
     expect(seen).toEqual([]);
     expect(cleared).toEqual([
       { targetPeerId: sharer.joined.selfPeerId, peerId: viewer.joined.selfPeerId },
+    ]);
+  });
+
+  it('relays an eraser stroke stamped with who rubbed it out', async () => {
+    const sharer = await server.join('a', 'Ada', roomId);
+    const viewer = await server.join('b', 'Linus', roomId);
+    const erased: unknown[] = [];
+    sharer.channel.on('screen:ink-erase', (payload) => erased.push(payload));
+
+    viewer.channel.emit('screen:ink-erase', { targetPeerId: '', strokeIds: ['x'] });
+    viewer.channel.emit('screen:ink-erase', {
+      targetPeerId: sharer.joined.selfPeerId,
+      strokeIds: ['stroke-1', 'not valid!'],
+    });
+    await settle();
+
+    expect(erased).toEqual([
+      {
+        targetPeerId: sharer.joined.selfPeerId,
+        strokeIds: ['stroke-1'],
+        peerId: viewer.joined.selfPeerId,
+      },
     ]);
   });
 });

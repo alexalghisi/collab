@@ -1,6 +1,6 @@
 {
   "name": "collab",
-  "version": "1.4.5",
+  "version": "1.4.6",
   "description": "Cross-platform video conferencing built with React Native, Expo, WebRTC, and a Node.js signaling server.",
   "license": "MIT",
   "author": "Alex Alghisi",
@@ -72,6 +72,7 @@
     "@types/multer": "^2.2.0",
     "@types/node": "^22.20.2",
     "@types/react": "~19.1.10",
+    "@types/react-dom": "~19.1.0",
     "eslint": "^10.10.0",
     "eslint-config-prettier": "^10.1.8",
     "jsdom": "^26.1.0",

@@ -1,3 +1,4 @@
+import { useDesktopInkOverlay } from '../../screenInk/desktopOverlay';
 import { inksFor } from '../../screenInk/screenInk';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
@@ -331,11 +332,23 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
 
   const spotlit = session.participants.find(({ peerId }) => peerId === spotlitPeerId) ?? null;
 
+  const desktopOverlay = useDesktopInkOverlay({
+    sharing: session.self.screenSharing,
+    selfPeerId: session.selfPeerId,
+    inks: session.selfPeerId ? inksFor(session.screenInk, session.selfPeerId) : [],
+    onDraw: session.addScreenInk,
+    onErase: session.eraseScreenInk,
+    onClear: session.clearScreenInk,
+  });
+
   const inkFor = (targetPeerId: string) => ({
     targetPeerId,
     inks: inksFor(session.screenInk, targetPeerId),
     onDraw: session.addScreenInk,
+    onErase: (strokeIds: string[]) => session.eraseScreenInk(targetPeerId, strokeIds),
     onClear: () => session.clearScreenInk(targetPeerId),
+    // With the desktop overlay the sharer already sees the marks over their real screen.
+    popout: !(desktopOverlay && targetPeerId === session.selfPeerId),
   });
 
   const remoteTile = (participant: Participant, fill: boolean): ReactNode => (

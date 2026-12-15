@@ -1,6 +1,8 @@
 import {
   addInk,
   clearInk,
+  eraseInk,
+  normalizeInkErase,
   normalizeScreenInk,
   pruneInk,
   type ScreenInkDraft,
@@ -218,6 +220,7 @@ export interface CollabSession {
   /** Draws over a shared screen; everyone in the room, the sharer included, sees it live. */
   addScreenInk: (draft: Omit<ScreenInkDraft, 'id'>) => void;
   clearScreenInk: (targetPeerId: string) => void;
+  eraseScreenInk: (targetPeerId: string, strokeIds: readonly string[]) => void;
   addBoardFile: (item: Omit<BoardFile, 'id' | 'peerId'>) => string | null;
   saveBoardItem: (item: Omit<BoardItem, 'id' | 'peerId'> & { id?: string }) => string | null;
   moveBoardEntry: (move: BoardMove, announce?: boolean) => void;
@@ -671,6 +674,12 @@ export function useCollabSession(createSignaling: SignalingFactory): CollabSessi
       });
       signaling.on('screen:ink-clear', ({ targetPeerId }) => {
         setScreenInk((current) => clearInk(current, targetPeerId));
+      });
+      signaling.on('screen:ink-erase', (payload) => {
+        const erase = normalizeInkErase(payload);
+        if (erase) {
+          setScreenInk((current) => eraseInk(current, erase.targetPeerId, erase.strokeIds));
+        }
       });
       signaling.on('board:file', (item) => {
         setBoardFiles((current) => upsertById(current, item));
@@ -1476,6 +1485,15 @@ export function useCollabSession(createSignaling: SignalingFactory): CollabSessi
     signalingRef.current?.emit('screen:ink-clear', targetPeerId);
   }, []);
 
+  const eraseScreenInk = useCallback((targetPeerId: string, strokeIds: readonly string[]) => {
+    const erase = normalizeInkErase({ targetPeerId, strokeIds });
+    if (!erase) {
+      return;
+    }
+    setScreenInk((current) => eraseInk(current, erase.targetPeerId, erase.strokeIds));
+    signalingRef.current?.emit('screen:ink-erase', erase);
+  }, []);
+
   // Marks belong to one share: once it stops, they go.
   useEffect(() => {
     const sharing = new Set(
@@ -2064,6 +2082,7 @@ export function useCollabSession(createSignaling: SignalingFactory): CollabSessi
     addStroke,
     addScreenInk,
     clearScreenInk,
+    eraseScreenInk,
     addBoardFile,
     saveBoardItem,
     moveBoardEntry,
