@@ -53,7 +53,8 @@ const toolbar: CSSProperties = {
   justifyContent: 'center',
   // Centred with left/translate, the box would otherwise shrink to half the tile and wrap.
   width: 'max-content',
-  maxWidth: 'calc(100% - 16px)',
+  // Keeps clear of the tile's Expand button in the top-right corner.
+  maxWidth: 'calc(100% - 96px)',
   gap: 6,
   alignItems: 'center',
   padding: '4px 6px',
