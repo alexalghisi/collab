@@ -233,3 +233,32 @@ export function parseStatement(statement: string): StatementBlock[] {
   flush();
   return blocks;
 }
+
+function spansText(spans: readonly StatementSpan[]): string {
+  return spans.map((span) => span.text).join('');
+}
+
+function headingKey(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[:.\s]+$/u, '')
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * Statement blocks without a leading heading that repeats the section title
+ * the panel already shows (collaborare.ro statements often start with
+ * "## Cerință"). Diacritics, case and a trailing colon are ignored.
+ */
+export function withoutLeadingHeading(
+  blocks: readonly StatementBlock[],
+  title: string,
+): StatementBlock[] {
+  const [first, ...rest] = blocks;
+  if (first?.kind === 'heading' && headingKey(spansText(first.spans)) === headingKey(title)) {
+    return rest;
+  }
+  return [...blocks];
+}

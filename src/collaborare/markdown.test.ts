@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inlineSpans, parseStatement, readableMath } from './markdown';
+import { inlineSpans, parseStatement, readableMath, withoutLeadingHeading } from './markdown';
 
 describe('statement markdown', () => {
   it('turns a collaborare.ro statement into a heading and paragraphs', () => {
@@ -65,5 +65,19 @@ describe('statement markdown', () => {
         ],
       },
     ]);
+  });
+
+  it('drops a leading heading that repeats the panel section title', () => {
+    const blocks = parseStatement('## Cerință\n\nAfișează suma.');
+    expect(withoutLeadingHeading(blocks, 'Cerință')).toEqual([
+      { kind: 'paragraph', spans: [{ kind: 'text', text: 'Afișează suma.' }] },
+    ]);
+    expect(withoutLeadingHeading(parseStatement('### Cerinta:\n\nx'), 'Cerință')).toHaveLength(1);
+  });
+
+  it('keeps other headings and statements without a heading', () => {
+    expect(withoutLeadingHeading(parseStatement('## Exemplu\n\nx'), 'Cerință')).toHaveLength(2);
+    expect(withoutLeadingHeading(parseStatement('x\n\n## Cerință'), 'Cerință')).toHaveLength(2);
+    expect(withoutLeadingHeading([], 'Cerință')).toEqual([]);
   });
 });
