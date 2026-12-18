@@ -43,7 +43,7 @@ export interface GoogleCalendarSync {
   readonly available: boolean;
   readonly connected: boolean;
   readonly syncing: boolean;
-  /** Connected, but live sync waits for a click because Google access expired. */
+  /** Connected, but live sync waits for the next click on the page because Google access expired. */
   readonly paused: boolean;
   readonly error: string | null;
   connect: () => Promise<void>;
@@ -55,7 +55,12 @@ export interface GoogleCalendarSync {
   retract: (meeting: Meeting) => Promise<void>;
 }
 
-const RESUME_HINT = 'Google Calendar access expired. Click "Sync now" to resume live sync.';
+const RESUME_HINT =
+  'Google Calendar access expired. Click anywhere on this page to resume live sync.';
+// Renew a popup token this long before it expires.
+const TOKEN_RENEW_EARLY_MS = 5 * 60_000;
+// Never open Google's window more than once in this span, even if it fails.
+const RENEW_RETRY_MS = 30_000;
 const NEEDS_CLICK = 'collab.google-calendar.needs-click';
 const RECONNECT_ONCE =
   'Connect Google Calendar once more: from then on it stays in sync permanently, on every device.';
@@ -79,6 +84,9 @@ export function useGoogleCalendar(uid: string, meetings: MeetingsState): GoogleC
   serverModeRef.current = serverMode;
   // When the current access token must be renewed (0 = unknown: renew before use).
   const expiresAtRef = useRef(0);
+  // Popup fallback (no server grant): renewal on the next click, at most once per RENEW_RETRY_MS.
+  const renewingRef = useRef(false);
+  const lastRenewRef = useRef(0);
   const syncTokenRef = useRef<string | null>(readGoogleCalendarSyncToken(uid));
   const haltRef = useRef(false);
   const flightRef = useRef<Promise<void> | null>(null);
@@ -266,7 +274,7 @@ export function useGoogleCalendar(uid: string, meetings: MeetingsState): GoogleC
           writeSyncToken,
           rememberToken,
           // A background poll has no click to open Google's window with, so
-          // it pauses instead; the next "Sync now" click gets a fresh token.
+          // it pauses instead; the next click on the page gets a fresh token.
           requestSilentToken:
             interactive || serverModeRef.current
               ? () => token('')
@@ -282,7 +290,7 @@ export function useGoogleCalendar(uid: string, meetings: MeetingsState): GoogleC
           return;
         }
         if (result.stopped) {
-          // Stay connected: one click on "Sync now" resumes live sync.
+          // Stay connected: the next click anywhere on the page resumes live sync.
           haltRef.current = true;
           setPaused(true);
           setError(!interactive || result.error === NEEDS_CLICK ? RESUME_HINT : result.error);
@@ -422,6 +430,62 @@ export function useGoogleCalendar(uid: string, meetings: MeetingsState): GoogleC
       setError(cause instanceof Error ? cause.message : 'Could not sync Google Calendar.');
     }
   }, [connected, forgetExpiredToken, freshToken, runGuarded, token]);
+
+  // Keeps live sync running without a "Sync now" button. Browsers only let a
+  // page open Google's window from a user gesture, so an expired (or soon to
+  // expire) token is renewed on the person's next click or key press anywhere
+  // on the page. Google closes the window by itself when access was already granted.
+  useEffect(() => {
+    if (!connected || Platform.OS !== 'web' || typeof window === 'undefined') {
+      return;
+    }
+    const onInteract = () => {
+      // Server mode renews silently on its own; null means the server was not asked yet.
+      if (serverModeRef.current !== false) {
+        return;
+      }
+      const now = Date.now();
+      const expiresAt = expiresAtRef.current;
+      const needsRenew =
+        !tokenRef.current ||
+        haltRef.current ||
+        (expiresAt > 0 && now > expiresAt - TOKEN_RENEW_EARLY_MS);
+      if (!needsRenew || renewingRef.current || now - lastRenewRef.current < RENEW_RETRY_MS) {
+        return;
+      }
+      renewingRef.current = true;
+      lastRenewRef.current = now;
+      // Called synchronously inside the gesture, so the window may open.
+      const renewal = token('');
+      void (async () => {
+        try {
+          const accessToken = await renewal;
+          const inflight = flightRef.current;
+          if (inflight) {
+            await inflight;
+          }
+          haltRef.current = false;
+          setPaused(false);
+          setError(null);
+          await runGuardedRef.current(tokenRef.current ?? accessToken, epochRef.current, true);
+          setPollKey((key) => key + 1);
+        } catch (cause) {
+          // Keep any still-valid token; only report when sync is actually stopped.
+          if (haltRef.current || !tokenRef.current) {
+            setError(cause instanceof Error ? cause.message : RESUME_HINT);
+          }
+        } finally {
+          renewingRef.current = false;
+        }
+      })();
+    };
+    window.addEventListener('click', onInteract, true);
+    window.addEventListener('keydown', onInteract, true);
+    return () => {
+      window.removeEventListener('click', onInteract, true);
+      window.removeEventListener('keydown', onInteract, true);
+    };
+  }, [connected, token]);
 
   const disconnect = useCallback(() => {
     if (serverModeRef.current) {

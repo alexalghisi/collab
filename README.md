@@ -533,7 +533,7 @@ In Google Cloud Console → APIs & Services → Credentials, create an OAuth 2.0
 Authorized redirect URIs can match those origins. Enable the People API if
 Google asks for it. Calendar sync uses the same Web client. The Calendar screen
 opens the **Google Calendar API** library page for that client when Google
-answers `accessNotConfigured`; press Enable, then **Sync now**. The first Google
+answers `accessNotConfigured`; press Enable, then click anywhere on the page. The first Google
 prompt may say the app is unverified — Continue is expected while the OAuth
 client is in testing.
 
