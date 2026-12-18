@@ -187,7 +187,7 @@ describe('ProblemsPanel', () => {
     expect(screen.getByText('6')).toBeTruthy();
   });
 
-  it('shows examples like collaborare.ro: drawing, explanation box, no raw markup', () => {
+  it('shows examples without explanations or solving hints', () => {
     const detail: ProblemDetail = {
       ...DETAIL,
       hint: 'Folosește o variabilă semn.',
@@ -202,13 +202,10 @@ describe('ProblemsPanel', () => {
     render(<ProblemsPanel {...props({ slug: 'suma-vector', detail })} />);
     expect(screen.getByText('Cerință')).toBeTruthy();
     expect(screen.getByText('Desen')).toBeTruthy();
-    expect(screen.getByText('Explicație')).toBeTruthy();
-    expect(screen.getByText('Citim datele.')).toBeTruthy();
-    expect(screen.queryByText(/```/)).toBeNull();
-    expect(screen.queryByText(/^1\. /)).toBeNull();
+    expect(screen.queryByText('Explicație')).toBeNull();
+    expect(screen.queryByText('Citim datele.')).toBeNull();
+    expect(screen.queryByText(/indicația de rezolvare/)).toBeNull();
     expect(screen.queryByText('Folosește o variabilă semn.')).toBeNull();
-    fireEvent.click(screen.getByText(/Arată indicația de rezolvare/));
-    expect(screen.getByText('Folosește o variabilă semn.')).toBeTruthy();
   });
 
   it('shows the Cerință heading once when the statement starts with it', () => {

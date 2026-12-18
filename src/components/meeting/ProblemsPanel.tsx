@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import type { ExampleVerdict } from '../../collaborare/examples';
 import { CATEGORY_OLYMPIAD, formatMemoryLimit, formatTimeLimit } from '../../collaborare/filter';
-import { exampleBars, explanationBlocks } from '../../collaborare/exampleView';
+import { exampleBars } from '../../collaborare/exampleView';
 import {
   parseStatement,
   withoutLeadingHeading,
@@ -368,12 +368,6 @@ export function ProblemsPanel(props: ProblemsPanelProps) {
                   <SampleData label="Date de ieșire (ecran)" value={example.output} />
                 </View>
                 <Drawing input={example.input} />
-                {example.explanation ? (
-                  <View style={styles.explanation}>
-                    <Text style={styles.explanationTitle}>Explicație</Text>
-                    <Blocks blocks={explanationBlocks(example.explanation)} tight />
-                  </View>
-                ) : null}
                 {verdicts[index] && (
                   <View accessibilityLabel={`Example ${index + 1} verdict`}>
                     <Text style={verdicts[index].passed ? styles.pass : styles.fail}>
@@ -387,7 +381,6 @@ export function ProblemsPanel(props: ProblemsPanelProps) {
                 )}
               </View>
             ))}
-            {detail.hint !== '' && <HintToggle hint={detail.hint} key={detail.slug} />}
             {history.length > 1 && (
               <View style={styles.history}>
                 <Text style={styles.exampleTitle}>Opened in this session</Text>
@@ -587,24 +580,6 @@ function Drawing({ input }: { input: string }) {
           </View>
         ))}
       </View>
-    </View>
-  );
-}
-
-function HintToggle({ hint }: { hint: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <View style={styles.hint}>
-      <Pressable
-        onPress={() => setOpen((value) => !value)}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-      >
-        <Text style={styles.hintToggle}>
-          {open ? '▾ Ascunde indicația de rezolvare' : '▸ Arată indicația de rezolvare'}
-        </Text>
-      </Pressable>
-      {open && <Statement source={hint} />}
     </View>
   );
 }
@@ -873,21 +848,6 @@ const styles = StyleSheet.create({
     fontFamily: 'monospace',
     fontSize: 11,
   },
-  explanation: {
-    borderLeftWidth: 3,
-    borderLeftColor: ACCENT,
-    borderRadius: 6,
-    backgroundColor: '#1e3a8a',
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    gap: 2,
-  },
-  explanationTitle: {
-    color: ACCENT,
-    fontFamily: 'monospace',
-    fontSize: 11,
-    fontWeight: '700',
-  },
   explanationLine: {
     color: colors.text,
     fontSize: 13,
@@ -935,20 +895,6 @@ const styles = StyleSheet.create({
   drawingIndex: {
     color: colors.textMuted,
     fontSize: 9,
-  },
-  hint: {
-    marginTop: 14,
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: '#3b5bdb',
-    borderRadius: 6,
-    padding: 10,
-  },
-  hintToggle: {
-    color: ACCENT,
-    fontFamily: 'monospace',
-    fontSize: 12,
-    fontWeight: '700',
   },
   sampleBox: {
     borderWidth: 1,
