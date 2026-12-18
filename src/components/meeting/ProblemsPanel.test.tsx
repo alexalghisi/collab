@@ -211,6 +211,13 @@ describe('ProblemsPanel', () => {
     expect(screen.getByText('Folosește o variabilă semn.')).toBeTruthy();
   });
 
+  it('shows the Cerință heading once when the statement starts with it', () => {
+    const detail: ProblemDetail = { ...DETAIL, statement: '## Cerință\n\nAfișează suma.' };
+    render(<ProblemsPanel {...props({ slug: 'suma-vector', detail })} />);
+    expect(screen.getAllByText('Cerință')).toHaveLength(1);
+    expect(screen.getByText('Afișează suma.')).toBeTruthy();
+  });
+
   it('shows pass and fail per example, with the output that differed', () => {
     render(
       <ProblemsPanel
