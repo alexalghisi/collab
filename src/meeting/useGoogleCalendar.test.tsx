@@ -185,3 +185,54 @@ describe('useGoogleCalendar connect and disconnect', () => {
     expect(readGoogleCalendarGrant(UID)).toBeNull();
   });
 });
+
+describe('useGoogleCalendar without a "Sync now" button', () => {
+  function clickPage() {
+    act(() => {
+      document.body.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+  }
+
+  it('never opens a Google window on a click when the server keeps the grant', async () => {
+    await mounted();
+
+    clickPage();
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expectNoGoogleWindow();
+  });
+
+  it('renews an expired popup token on the next click anywhere on the page', async () => {
+    vi.mocked(supportsCalendarOfflineGrant).mockReturnValue(false);
+    vi.mocked(requestGoogleCalendarToken).mockResolvedValue('renewed-token');
+    const { result } = await mounted();
+    expect(requestGoogleCalendarToken).not.toHaveBeenCalled();
+
+    clickPage();
+
+    await waitFor(() => expect(listGoogleEvents).toHaveBeenCalled());
+    expect(requestGoogleCalendarToken).toHaveBeenCalledTimes(1);
+    expect(requestGoogleCalendarToken).toHaveBeenCalledWith('');
+    expect(vi.mocked(listGoogleEvents).mock.calls[0]?.[0]).toBe('renewed-token');
+    expect(result.current.connected).toBe(true);
+    expect(result.current.paused).toBe(false);
+  });
+
+  it('opens Google at most once per burst of clicks, even when it is refused', async () => {
+    vi.mocked(supportsCalendarOfflineGrant).mockReturnValue(false);
+    vi.mocked(requestGoogleCalendarToken).mockRejectedValue(
+      new Error('Google Calendar access was cancelled.'),
+    );
+    const { result } = await mounted();
+
+    clickPage();
+    await waitFor(() => expect(result.current.error).toMatch(/cancelled/i));
+    clickPage();
+    clickPage();
+
+    expect(requestGoogleCalendarToken).toHaveBeenCalledTimes(1);
+    expect(result.current.connected).toBe(true);
+  });
+});

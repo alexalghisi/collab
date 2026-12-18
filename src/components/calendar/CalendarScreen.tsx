@@ -66,8 +66,8 @@ export function CalendarScreen({
               {!google.connected
                 ? 'Connect once. New and edited meetings sync both ways, automatically.'
                 : google.paused
-                  ? 'Live sync is paused.'
-                  : 'Live sync is on: changes in Google Calendar show up here within seconds.'}
+                  ? 'Live sync is paused until your next click on this page.'
+                  : 'Always in sync: changes in Google Calendar show up here within seconds.'}
             </Text>
             {google.error ? <Text style={styles.syncError}>{google.error}</Text> : null}
             {google.error === CALENDAR_API_DISABLED && googleClientId ? (
@@ -81,13 +81,15 @@ export function CalendarScreen({
             ) : null}
           </View>
           <View style={styles.syncActions}>
-            <Button
-              label={google.syncing ? 'Syncing…' : google.connected ? 'Sync now' : 'Connect'}
-              icon="logo-google"
-              compact
-              disabled={google.syncing}
-              onPress={() => void (google.connected ? google.sync() : google.connect())}
-            />
+            {google.connected ? null : (
+              <Button
+                label={google.syncing ? 'Connecting…' : 'Connect'}
+                icon="logo-google"
+                compact
+                disabled={google.syncing}
+                onPress={() => void google.connect()}
+              />
+            )}
             {google.connected ? (
               <Pressable
                 onPress={google.disconnect}
