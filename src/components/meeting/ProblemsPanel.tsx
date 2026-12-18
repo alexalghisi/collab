@@ -16,6 +16,7 @@ import { CATEGORY_OLYMPIAD, formatMemoryLimit, formatTimeLimit } from '../../col
 import { exampleBars, explanationBlocks } from '../../collaborare/exampleView';
 import {
   parseStatement,
+  withoutLeadingHeading,
   type StatementBlock,
   type StatementSpan,
 } from '../../collaborare/markdown';
@@ -315,7 +316,7 @@ export function ProblemsPanel(props: ProblemsPanelProps) {
             <Text style={styles.statementHeading} accessibilityRole="header" aria-level={3}>
               Cerință
             </Text>
-            <Statement source={detail.statement} />
+            <Statement source={detail.statement} omitHeading="Cerință" />
             {detail.images.map((image) => (
               <Image
                 key={image.url}
@@ -515,8 +516,13 @@ function Spans({ spans }: { spans: readonly StatementSpan[] }) {
 }
 
 /** A statement in collaborare.ro's Markdown subset: headings, paragraphs, bullets, code. */
-function Statement({ source }: { source: string }) {
-  return <Blocks blocks={parseStatement(source)} />;
+function Statement({ source, omitHeading }: { source: string; omitHeading?: string }) {
+  const blocks = parseStatement(source);
+  return (
+    <Blocks
+      blocks={omitHeading === undefined ? blocks : withoutLeadingHeading(blocks, omitHeading)}
+    />
+  );
 }
 
 function Blocks({ blocks, tight }: { blocks: readonly StatementBlock[]; tight?: boolean }) {
