@@ -3,6 +3,8 @@ import { expect, test, type Browser, type Page, type Route } from '@playwright/t
 const SIGNALING = 'http://localhost:4000';
 const SYNC = { name: 'Sync now', exact: true };
 const CONNECT = { name: 'Connect', exact: true };
+const DISCONNECT = { name: 'Disconnect Google Calendar' };
+const IN_SYNC = /Always in sync/;
 
 /** Stands in for Google's script: counts every window the app would have opened. */
 const GOOGLE_STUB = `
@@ -39,6 +41,8 @@ const GOOGLE_WINDOW_STUB = `
 interface Backend {
   status: { configured: boolean; connected: boolean };
   token: (grant: unknown) => { status: number; json: unknown };
+  /** Counts the app's reads of Google Calendar. */
+  pulls?: number;
 }
 
 function fulfillCors(route: Route, status: number, json: unknown) {
@@ -81,9 +85,12 @@ async function calendarPage(
   await page.route('https://accounts.google.com/gsi/client', (route) =>
     route.fulfill({ contentType: 'text/javascript', body: googleScript }),
   );
-  await page.route('https://www.googleapis.com/calendar/v3/**', (route) =>
-    fulfillCors(route, 200, { items: [], nextSyncToken: 'next' }),
-  );
+  await page.route('https://www.googleapis.com/calendar/v3/**', (route) => {
+    if (route.request().method() === 'GET') {
+      backend.pulls = (backend.pulls ?? 0) + 1;
+    }
+    return fulfillCors(route, 200, { items: [], nextSyncToken: 'next' });
+  });
   await page.route(`${SIGNALING}/calendar/status`, (route) =>
     fulfillCors(route, 200, backend.status),
   );
@@ -108,69 +115,96 @@ function googleWindows(page: Page): Promise<number> {
   return page.evaluate(() => (window as unknown as { __googleWindows: number }).__googleWindows);
 }
 
-test('Sync now keeps working from the sealed grant after the server lost its accounts', async ({
+test('syncs on its own from the sealed grant after the server lost its accounts', async ({
   browser,
 }) => {
-  const page = await calendarPage(
-    browser,
-    {
-      status: { configured: true, connected: false },
-      token: (grant) =>
-        grant === 'sealed'
-          ? { status: 200, json: { accessToken: 'access', expiresIn: 3600, grant: 'sealed' } }
-          : { status: 404, json: { error: 'not_connected' } },
-    },
-    'sealed',
-  );
+  const backend: Backend = {
+    status: { configured: true, connected: false },
+    token: (grant) =>
+      grant === 'sealed'
+        ? { status: 200, json: { accessToken: 'access', expiresIn: 3600, grant: 'sealed' } }
+        : { status: 404, json: { error: 'not_connected' } },
+  };
+  const page = await calendarPage(browser, backend, 'sealed');
 
-  await page.getByRole('button', SYNC).click();
-
-  await expect(page.getByText(/Live sync is on/)).toBeVisible();
-  await expect(page.getByRole('button', SYNC)).toBeVisible();
+  await expect.poll(() => backend.pulls ?? 0).toBeGreaterThan(0);
+  await expect(page.getByText(IN_SYNC)).toBeVisible();
+  await expect(page.getByRole('button', SYNC)).toHaveCount(0);
+  await expect(page.getByRole('button', DISCONNECT)).toBeVisible();
   expect(await googleWindows(page)).toBe(0);
 });
 
-test('Sync now opens no Google window when the server fails briefly', async ({ browser }) => {
+test('a brief server failure keeps the calendar connected and opens no Google window', async ({
+  browser,
+}) => {
+  let asked = 0;
   const page = await calendarPage(
     browser,
     {
       status: { configured: true, connected: true },
-      token: () => ({ status: 502, json: { error: 'Google Calendar did not answer.' } }),
+      token: () => {
+        asked += 1;
+        return { status: 502, json: { error: 'Google Calendar did not answer.' } };
+      },
     },
     'sealed',
   );
 
-  await page.getByRole('button', SYNC).click();
-
-  await expect(page.getByText(/try again/i)).toBeVisible();
-  await expect(page.getByRole('button', SYNC)).toBeVisible();
+  await expect.poll(() => asked).toBeGreaterThan(0);
+  await expect(page.getByRole('button', DISCONNECT)).toBeVisible();
+  await expect(page.getByRole('button', CONNECT)).toHaveCount(0);
+  await expect(page.getByRole('button', SYNC)).toHaveCount(0);
   expect(await googleWindows(page)).toBe(0);
 });
 
 test('a grant that is really gone asks for one Connect, then lasts', async ({ browser }) => {
   let revoked = true;
-  const page = await calendarPage(browser, {
+  const backend: Backend = {
     status: { configured: true, connected: false },
     token: (grant) =>
       revoked || grant !== 'sealed-after-connect'
         ? { status: 404, json: { error: 'not_connected' } }
         : { status: 200, json: { accessToken: 'access', expiresIn: 3600 } },
-  });
+  };
+  const page = await calendarPage(browser, backend);
 
   // The automatic sync finds no grant: nothing pops up, the button says what is needed.
   await expect(page.getByRole('button', CONNECT)).toBeVisible();
   expect(await googleWindows(page)).toBe(0);
 
   await page.getByRole('button', CONNECT).click();
-  await expect(page.getByRole('button', SYNC)).toBeVisible();
+  await expect(page.getByText(IN_SYNC)).toBeVisible();
+  await expect(page.getByRole('button', SYNC)).toHaveCount(0);
   expect(await googleWindows(page)).toBe(1);
 
   revoked = false;
+  backend.pulls = 0;
   await page.reload();
   await page.getByLabel('Calendar', { exact: true }).first().click();
-  await page.getByRole('button', SYNC).click();
-  await expect(page.getByText(/Live sync is on/)).toBeVisible();
+  await expect.poll(() => backend.pulls ?? 0).toBeGreaterThan(0);
+  await expect(page.getByText(IN_SYNC)).toBeVisible();
   expect(await googleWindows(page)).toBe(0);
+});
+
+test('without a server grant, the next click on the page renews Google access once', async ({
+  browser,
+}) => {
+  const backend: Backend = {
+    status: { configured: false, connected: false },
+    token: () => ({ status: 404, json: { error: 'not_connected' } }),
+  };
+  // The click that opened the Calendar tab is the gesture that renews access.
+  const page = await calendarPage(browser, backend);
+
+  await expect.poll(() => backend.pulls ?? 0).toBeGreaterThan(0);
+  await expect(page.getByText(IN_SYNC)).toBeVisible();
+  await expect(page.getByRole('button', SYNC)).toHaveCount(0);
+  expect(await googleWindows(page)).toBe(1);
+
+  // The token is fresh now: more clicks open nothing.
+  await page.getByText('Google Calendar', { exact: true }).click();
+  await page.waitForTimeout(500);
+  expect(await googleWindows(page)).toBe(1);
 });
 
 const NOT_CONNECTED: Backend = {
@@ -212,7 +246,7 @@ test('Connect waits for Google while its window stays open behind the app', asyn
     }),
   );
 
-  await expect(page.getByText(/Live sync is on/)).toBeVisible();
+  await expect(page.getByText(IN_SYNC)).toBeVisible();
 });
 
 test('Connect reports a Google window that was really closed', async ({ browser }) => {
