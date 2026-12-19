@@ -200,7 +200,6 @@ describe('ProblemsPanel', () => {
       ],
     };
     render(<ProblemsPanel {...props({ slug: 'suma-vector', detail })} />);
-    expect(screen.getByText('Cerință')).toBeTruthy();
     expect(screen.getByText('Desen')).toBeTruthy();
     expect(screen.queryByText('Explicație')).toBeNull();
     expect(screen.queryByText('Citim datele.')).toBeNull();
@@ -213,6 +212,22 @@ describe('ProblemsPanel', () => {
     render(<ProblemsPanel {...props({ slug: 'suma-vector', detail })} />);
     expect(screen.getAllByText('Cerință')).toHaveLength(1);
     expect(screen.getByText('Afișează suma.')).toBeTruthy();
+  });
+
+  it('heads the statement like collaborare.ro: source, title and limit chips', () => {
+    const detail: ProblemDetail = {
+      ...DETAIL,
+      source: 'Simulare OJI clasa a VIII-a · Simularea 3',
+      olympGrade: 8,
+    };
+    render(<ProblemsPanel {...props({ slug: 'suma-vector', detail })} />);
+    expect(
+      screen.getByText('Simulare OJI clasa a VIII-a · Simularea 3 · clasa a 8-a'),
+    ).toBeTruthy();
+    expect(screen.getByText('timp 1s')).toBeTruthy();
+    expect(screen.getByText('memorie 256 MB')).toBeTruthy();
+    expect(screen.getByText('20 teste')).toBeTruthy();
+    expect(screen.queryByText('Cerință')).toBeNull();
   });
 
   it('shows pass and fail per example, with the output that differed', () => {
