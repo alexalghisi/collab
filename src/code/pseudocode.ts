@@ -862,9 +862,8 @@ export function runPseudocode(
 
 /**
  * What actually runs: pseudocode goes to the sandbox as the JavaScript it
- * becomes, and every sandbox runs the language `pseudocode` with Node. The
- * browser translates before sending, and the server, which checks the request
- * again, finds the mark and leaves it as it is.
+ * becomes, under the language `javascript`, so a server that does not know
+ * pseudocode yet still runs it. A request already translated is left alone.
  */
 export function runnableProgram<T extends { readonly language: string; readonly code: string }>(
   request: T,
@@ -872,5 +871,13 @@ export function runnableProgram<T extends { readonly language: string; readonly 
   if (request.language !== 'pseudocode' || request.code.startsWith(TRANSLATED_MARK)) {
     return request;
   }
-  return { ...request, code: pseudocodeToJavaScript(request.code) };
+  return { ...request, language: 'javascript', code: pseudocodeToJavaScript(request.code) };
+}
+
+/**
+ * The language to show on a run. A pseudocode run reaches the room as
+ * JavaScript, and the room's editor, which everyone shares, says what it was.
+ */
+export function shownRunLanguage<L extends string>(ran: L, editor: L | undefined): L {
+  return ran === 'javascript' && editor === 'pseudocode' ? editor : ran;
 }

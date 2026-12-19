@@ -21,6 +21,7 @@ import {
 } from '../code/execution';
 import { runOnHostedCompiler, serverHasNoSandbox } from '../code/hostedRun';
 import { editorRunProgram } from '../code/editorRun';
+import { shownRunLanguage } from '../code/pseudocode';
 import { mergeWorkspaceFiles, type WorkspaceFile } from '../code/workspaceFiles';
 import { roomCodeStore } from '../code/codeStore';
 import { SharedCodeDocument } from '../code/SharedCodeDocument';
@@ -744,6 +745,7 @@ export function useCollabSession(createSignaling: SignalingFactory): CollabSessi
         setRuns([
           {
             ...run,
+            language: shownRunLanguage(run.language, codeRef.current?.language),
             stdin: run.stdin ?? '',
             stdout: '',
             stderr: '',
