@@ -97,7 +97,11 @@ export function SiteMarkdown({ text, imageAlt }: { text: string; imageAlt?: stri
               <span>{children}</span>
             );
           },
-          h1: ({ children }) => <h2>{children}</h2>,
+          // The panel's problem title is the level-2 heading: statement headings sit below it.
+          h1: ({ children }) => <h3>{children}</h3>,
+          h2: ({ children }) => <h3>{children}</h3>,
+          h3: ({ children }) => <h4>{children}</h4>,
+          h4: ({ children }) => <h5>{children}</h5>,
           img: ({ src, alt }) => (
             <img
               src={typeof src === 'string' ? absoluteCollaborareUrl(src) : undefined}

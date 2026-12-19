@@ -211,6 +211,8 @@ describe('ProblemsPanel', () => {
     const detail: ProblemDetail = { ...DETAIL, statement: '## Cerință\n\nAfișează suma.' };
     render(<ProblemsPanel {...props({ slug: 'suma-vector', detail })} />);
     expect(screen.getAllByText('Cerință')).toHaveLength(1);
+    expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(1);
+    expect(screen.getByRole('heading', { level: 3, name: 'Cerință' })).toBeTruthy();
     expect(screen.getByText('Afișează suma.')).toBeTruthy();
   });
 
