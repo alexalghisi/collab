@@ -28,6 +28,7 @@ import {
   type ProblemSummary,
 } from '../../collaborare/types';
 import { colors } from '../../theme';
+import { SiteMarkdown } from './SiteMarkdown';
 
 const webSampleText =
   Platform.OS === 'web'
@@ -340,41 +341,34 @@ export function ProblemsPanel(props: ProblemsPanelProps) {
               ))}
             </View>
             <View style={styles.statementBody}>
-              <Statement source={detail.statement} />
+              <Prose source={detail.statement} imageAlt={`Figură din problema ${detail.title}`} />
             </View>
-            {detail.images.map((image) => (
-              <Image
-                key={image.url}
-                source={{ uri: image.url }}
-                accessibilityLabel={image.alt === '' ? 'Problem figure' : image.alt}
-                style={styles.figure}
-                resizeMode="contain"
-              />
-            ))}
-            {detail.inputFormat !== '' && (
-              <View style={styles.sectionBlock}>
-                <Text style={styles.sectionTitle} accessibilityRole="header" aria-level={3}>
-                  Date de intrare
-                </Text>
-                <Statement source={detail.inputFormat} />
-              </View>
-            )}
-            {detail.outputFormat !== '' && (
-              <View style={styles.sectionBlock}>
-                <Text style={styles.sectionTitle} accessibilityRole="header" aria-level={3}>
-                  Date de ieșire
-                </Text>
-                <Statement source={detail.outputFormat} />
-              </View>
-            )}
-            {detail.constraints !== '' && (
-              <View style={styles.sectionBlock}>
-                <Text style={styles.sectionTitle} accessibilityRole="header" aria-level={3}>
-                  Restricții
-                </Text>
-                <Statement source={detail.constraints} />
-              </View>
-            )}
+            {!SiteMarkdown &&
+              detail.images.map((image) => (
+                <Image
+                  key={image.url}
+                  source={{ uri: image.url }}
+                  accessibilityLabel={image.alt === '' ? 'Problem figure' : image.alt}
+                  style={styles.figure}
+                  resizeMode="contain"
+                />
+              ))}
+            <Text
+              style={[styles.sectionTitle, styles.firstSection]}
+              accessibilityRole="header"
+              aria-level={3}
+            >
+              Date de intrare
+            </Text>
+            <Prose source={detail.inputFormat} />
+            <Text style={styles.sectionTitle} accessibilityRole="header" aria-level={3}>
+              Date de ieșire
+            </Text>
+            <Prose source={detail.outputFormat} />
+            <Text style={styles.sectionTitle} accessibilityRole="header" aria-level={3}>
+              Restricții
+            </Text>
+            <Prose source={detail.constraints} />
             {verdicts.length > 0 && (
               <Text
                 style={verdicts.every((item) => item.passed) ? styles.pass : styles.fail}
@@ -531,6 +525,14 @@ function Spans({ spans }: { spans: readonly StatementSpan[] }) {
       ))}
     </>
   );
+}
+
+/** A statement section as collaborare.ro shows it: the site's renderer on web, Text on native. */
+function Prose({ source, imageAlt }: { source: string; imageAlt?: string }) {
+  if (SiteMarkdown) {
+    return <SiteMarkdown text={source} imageAlt={imageAlt} />;
+  }
+  return <Statement source={source} />;
 }
 
 /** A statement in collaborare.ro's Markdown subset: headings, paragraphs, bullets, code. */
@@ -859,7 +861,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   statementBody: {
-    marginTop: 14,
+    marginTop: 6,
   },
   bulletRow: {
     flexDirection: 'row',
@@ -897,15 +899,15 @@ const styles = StyleSheet.create({
     marginTop: 8,
     backgroundColor: colors.surfaceRaised,
   },
-  sectionBlock: {
-    marginTop: 18,
-  },
   sectionTitle: {
     color: SITE.primary,
     fontFamily: MONO,
-    fontSize: 13,
+    fontSize: 14,
     lineHeight: 20,
-    marginBottom: 2,
+    marginTop: 16,
+  },
+  firstSection: {
+    marginTop: 24,
   },
   statementHeading: {
     color: SITE.text,

@@ -230,6 +230,38 @@ describe('ProblemsPanel', () => {
     expect(screen.queryByText('Cerință')).toBeNull();
   });
 
+  it('renders statements with the site renderer: tables, math, numbered lists, figures, links', () => {
+    const detail: ProblemDetail = {
+      ...DETAIL,
+      statement: [
+        'Broscuța $A$ cântă din $K_1$ în $K_1$ secunde.',
+        '',
+        '1. primul pas',
+        '2. al doilea pas',
+        '',
+        '| x | y |',
+        '| --- | --- |',
+        '| 1 | 2 |',
+        '',
+        '![Figură oficială](/figuri/lac.png)',
+        '',
+        'Vezi [lecția](/lectii/mars) și [alt site](https://example.com).',
+      ].join('\n'),
+    };
+    const { container } = render(<ProblemsPanel {...props({ slug: 'suma-vector', detail })} />);
+    expect(container.querySelectorAll('.collab-prose .katex').length).toBeGreaterThanOrEqual(2);
+    expect(container.querySelectorAll('.collab-prose ol li')).toHaveLength(2);
+    expect(container.querySelectorAll('.collab-prose table td')).toHaveLength(2);
+    const figure = container.querySelector('.collab-prose img');
+    expect(figure?.getAttribute('src')).toBe('https://collaborare.ro/figuri/lac.png');
+    expect(figure?.getAttribute('alt')).toBe('Figură din problema Suma din vector');
+    expect(screen.getByRole('link', { name: 'lecția' }).getAttribute('href')).toBe(
+      'https://collaborare.ro/lectii/mars',
+    );
+    expect(screen.queryByRole('link', { name: 'alt site' })).toBeNull();
+    expect(screen.getByText('alt site')).toBeTruthy();
+  });
+
   it('shows pass and fail per example, with the output that differed', () => {
     render(
       <ProblemsPanel
