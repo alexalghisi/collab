@@ -96,7 +96,7 @@ export function validateExecutionRequest(
   if (byteLength(input) > MAX_STDIN_BYTES) {
     return { ok: false, reason: 'stdin-too-large' };
   }
-  // Pseudocode leaves here already translated to the JavaScript that runs it.
+  // Pseudocode leaves here as the JavaScript it becomes, so any server can run it.
   return {
     ok: true,
     request: runnableProgram({

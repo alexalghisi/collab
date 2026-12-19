@@ -5,6 +5,7 @@ import {
   pseudocodeToJavaScript,
   runPseudocode,
   runnableProgram,
+  shownRunLanguage,
 } from './pseudocode';
 
 /** BAC 2020, Subiectul al II-lea, 1: as copied from the subject, box drawings and all. */
@@ -117,7 +118,7 @@ scrie s`;
 
   it('becomes a Node program that reads standard input', () => {
     const program = runnableProgram({ language: 'pseudocode', code: BAC_2020, stdin: '5174' });
-    expect(program.language).toBe('pseudocode');
+    expect(program.language).toBe('javascript');
     expect(runnableProgram(program)).toBe(program);
     const out = execFileSync(process.execPath, ['-e', program.code], { input: '5174' });
     expect(out.toString()).toBe('474');
@@ -133,5 +134,11 @@ scrie s`;
   it('leaves other languages alone', () => {
     const request = { language: 'cpp', code: 'int main(){}' };
     expect(runnableProgram(request)).toBe(request);
+  });
+
+  it('labels a run Pseudocod while the shared editor is on pseudocode', () => {
+    expect(shownRunLanguage('javascript', 'pseudocode')).toBe('pseudocode');
+    expect(shownRunLanguage('javascript', 'javascript')).toBe('javascript');
+    expect(shownRunLanguage('cpp', 'pseudocode')).toBe('cpp');
   });
 });
