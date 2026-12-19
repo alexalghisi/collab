@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import Editor, { type OnMount } from '@monaco-editor/react';
 import { bindEditorRun, rememberRunLanguage } from '../../code/editorRun';
 import { applyFormattedCode } from '../../code/formatSource';
+import { registerPseudocode } from '../../code/pseudocodeMonaco';
 import {
   createCommentProvider,
   MONACO_COMMENT_LANGUAGES,
@@ -182,6 +183,7 @@ export function CodePanel({
     (editor, monaco) => {
       editorRef.current = editor;
       monacoRef.current = monaco;
+      registerPseudocode(monaco);
       bindingRef.current?.destroy();
       bindingRef.current = new MonacoTextBinding(shared, editor, monaco);
       decorationsRef.current = editor.createDecorationsCollection([]);

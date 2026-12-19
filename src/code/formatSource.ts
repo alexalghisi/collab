@@ -95,6 +95,9 @@ export function languageForFileName(name: string): CodeLanguage | null {
   if (/\.(cpp|cc|cxx|h|hpp)$/.test(lower)) {
     return 'cpp';
   }
+  if (lower.endsWith('.pseudo')) {
+    return 'pseudocode';
+  }
   return null;
 }
 
@@ -126,6 +129,10 @@ export function formatSource(language: CodeLanguage, source: string): string {
   }
   if (language === 'python') {
     return formatPython(source);
+  }
+  if (language === 'pseudocode') {
+    // Its blocks are drawn with ┌ │ └ ■ or indentation: only trailing spaces go.
+    return source.replace(/[ \t]+$/gm, '');
   }
   return formatClike(source, language);
 }
