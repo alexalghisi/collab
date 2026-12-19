@@ -28,6 +28,8 @@ int main() {
   std::cout << "Hello from Collab" << std::endl;
   return 0;
 }`,
+  pseudocode: `// Pseudocod BAC: citește, scrie, ←, dacă, cât timp, pentru, repetă
+scrie 'Hello from Collab'`,
 };
 
 export function starterCode(language: CodeLanguage): string {

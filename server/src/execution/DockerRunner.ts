@@ -52,12 +52,16 @@ interface LanguageImage {
 /** Where the submission is copied to; a volume, so the root can stay read-only. */
 const SANDBOX_DIR = '/sandbox';
 
+const NODE_IMAGE: LanguageImage = {
+  image: 'node:22-alpine',
+  file: 'main.js',
+  command: ['node', `${SANDBOX_DIR}/main.js`],
+};
+
 const IMAGES: Record<CodeLanguage, LanguageImage> = {
-  javascript: {
-    image: 'node:22-alpine',
-    file: 'main.js',
-    command: ['node', `${SANDBOX_DIR}/main.js`],
-  },
+  javascript: NODE_IMAGE,
+  // Pseudocode is translated to JavaScript before it gets here (see pseudocode.ts).
+  pseudocode: NODE_IMAGE,
   typescript: {
     image: 'node:22-alpine',
     file: 'main.ts',

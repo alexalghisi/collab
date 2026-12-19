@@ -1,4 +1,5 @@
 import type { CodeLanguage } from '../code/languages';
+import { runnableProgram } from '../code/pseudocode';
 import type { ExecutionRequest } from '../code/execution';
 import type { HostedRunOutcome } from '../code/hostedRun';
 import {
@@ -151,7 +152,8 @@ export async function runProblemExamples(options: {
   /** Marks the batch's output; random unless a test fixes it. */
   token?: string;
 }): Promise<ExampleVerdict[]> {
-  const { language, code, examples, run } = options;
+  const { language, code } = runnableProgram(options);
+  const { examples, run } = options;
   const batch =
     language === 'cpp' &&
     !sandboxRefusesBatches &&

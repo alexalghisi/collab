@@ -1,4 +1,5 @@
 import { isCodeLanguage, type CodeLanguage } from './languages';
+import { runnableProgram } from './pseudocode';
 import { normalizeWorkspaceFiles, type WorkspaceFile } from './workspaceFiles';
 
 export type { WorkspaceFile } from './workspaceFiles';
@@ -95,8 +96,14 @@ export function validateExecutionRequest(
   if (byteLength(input) > MAX_STDIN_BYTES) {
     return { ok: false, reason: 'stdin-too-large' };
   }
+  // Pseudocode leaves here already translated to the JavaScript that runs it.
   return {
     ok: true,
-    request: { language, code, stdin: input, files: normalizeWorkspaceFiles(payload.files) },
+    request: runnableProgram({
+      language,
+      code,
+      stdin: input,
+      files: normalizeWorkspaceFiles(payload.files),
+    }),
   };
 }
