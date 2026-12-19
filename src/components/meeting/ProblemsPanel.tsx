@@ -34,7 +34,26 @@ const webSampleText =
     ? ({ whiteSpace: 'pre-wrap' } as unknown as NonNullable<Text['props']['style']>)
     : null;
 
-const ACCENT = '#facc15';
+/** collaborare.ro's statement palette, so the panel reads like the problem page. */
+const SITE = {
+  primary: '#f3ba25',
+  text: '#eeebe4',
+  muted: '#8f9aa4',
+  card: '#13191f',
+  code: '#05080b',
+  border: '#282f36',
+} as const;
+
+const ACCENT = SITE.primary;
+
+const SANS = Platform.select({
+  web: '"Space Grotesk", ui-sans-serif, system-ui, sans-serif',
+  default: undefined,
+});
+const MONO = Platform.select({
+  web: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
+  default: 'monospace',
+});
 
 const SUBMIT_HINT =
   'Opens this problem on collaborare.ro with your code already in its editor and submits it there.';
@@ -309,14 +328,20 @@ export function ProblemsPanel(props: ProblemsPanelProps) {
         )}
         {!listing && detail && (
           <View>
+            {kickerLine(detail) !== '' && <Text style={styles.kicker}>{kickerLine(detail)}</Text>}
             <Text style={styles.title} accessibilityRole="header" aria-level={2}>
               {detail.title}
             </Text>
-            <Text style={styles.meta}>{limitLine(detail)}</Text>
-            <Text style={styles.statementHeading} accessibilityRole="header" aria-level={3}>
-              Cerință
-            </Text>
-            <Statement source={detail.statement} omitHeading="Cerință" />
+            <View style={styles.limitChips}>
+              {limitChips(detail).map((chip) => (
+                <Text key={chip} style={styles.limitChip}>
+                  {chip}
+                </Text>
+              ))}
+            </View>
+            <View style={styles.statementBody}>
+              <Statement source={detail.statement} />
+            </View>
             {detail.images.map((image) => (
               <Image
                 key={image.url}
@@ -543,6 +568,16 @@ function Blocks({ blocks, tight }: { blocks: readonly StatementBlock[]; tight?: 
             </Text>
           );
         }
+        if (block.kind === 'bullet' && !tight) {
+          return (
+            <View key={index} style={styles.bulletRow}>
+              <Text style={styles.bulletMark}>•</Text>
+              <Text style={styles.bulletText}>
+                <Spans spans={block.spans} />
+              </Text>
+            </View>
+          );
+        }
         return (
           <Text key={index} style={tight ? styles.explanationLine : styles.statement}>
             {block.kind === 'bullet' ? '•  ' : null}
@@ -582,6 +617,23 @@ function Drawing({ input }: { input: string }) {
       </View>
     </View>
   );
+}
+
+/** The yellow line above the title on collaborare.ro: source, then the grade. */
+function kickerLine(problem: ProblemSummary): string {
+  const grade = problem.olympGrade === null ? null : `clasa a ${problem.olympGrade}-a`;
+  return [problem.source, grade].filter(Boolean).join(' · ');
+}
+
+/** The bordered limit chips under the title on collaborare.ro. */
+function limitChips(problem: ProblemSummary): string[] {
+  const time = formatTimeLimit(problem.timeLimitMs);
+  const memory = formatMemoryLimit(problem.memoryLimitKb);
+  return [
+    time === null ? null : `timp ${time.replace(' ', '')}`,
+    memory === null ? null : `memorie ${memory}`,
+    problem.testsCount === null ? null : `${problem.testsCount} teste`,
+  ].filter((chip): chip is string => chip !== null);
 }
 
 function limitLine(problem: ProblemSummary): string {
@@ -774,19 +826,70 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   title: {
-    color: colors.text,
-    fontSize: 18,
+    color: SITE.text,
+    fontFamily: SANS,
+    fontSize: 26,
+    lineHeight: 32,
     fontWeight: '700',
+    marginTop: 6,
+  },
+  kicker: {
+    color: SITE.primary,
+    fontFamily: MONO,
+    fontSize: 12,
+    lineHeight: 16,
+    marginTop: 4,
+  },
+  limitChips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 12,
+  },
+  limitChip: {
+    color: SITE.muted,
+    fontFamily: MONO,
+    fontSize: 12,
+    lineHeight: 16,
+    borderWidth: 1,
+    borderColor: SITE.border,
+    borderRadius: 4,
+    backgroundColor: SITE.card,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  statementBody: {
+    marginTop: 14,
+  },
+  bulletRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingLeft: 4,
+    marginVertical: 2,
+  },
+  bulletMark: {
+    color: SITE.muted,
+    fontFamily: SANS,
+    fontSize: 15,
+    lineHeight: 24,
+  },
+  bulletText: {
+    flex: 1,
+    color: SITE.text,
+    fontFamily: SANS,
+    fontSize: 15,
+    lineHeight: 24,
   },
   meta: {
     color: colors.textMuted,
     fontSize: 12,
   },
   statement: {
-    color: colors.text,
-    fontSize: 14,
-    lineHeight: 20,
-    marginTop: 8,
+    color: SITE.text,
+    fontFamily: SANS,
+    fontSize: 15,
+    lineHeight: 25,
+    marginVertical: 5,
   },
   figure: {
     width: '100%',
@@ -795,46 +898,48 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceRaised,
   },
   sectionBlock: {
-    marginTop: 12,
+    marginTop: 18,
   },
   sectionTitle: {
-    color: colors.textMuted,
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 0.4,
-    textTransform: 'uppercase',
+    color: SITE.primary,
+    fontFamily: MONO,
+    fontSize: 13,
+    lineHeight: 20,
+    marginBottom: 2,
   },
   statementHeading: {
-    color: colors.text,
-    fontSize: 14,
-    fontWeight: '700',
-    marginTop: 12,
+    color: SITE.text,
+    fontFamily: SANS,
+    fontSize: 15,
+    lineHeight: 24,
+    marginTop: 4,
   },
   inlineCode: {
-    fontFamily: 'monospace',
+    fontFamily: MONO,
     fontSize: 13,
-    backgroundColor: colors.background,
+    color: SITE.primary,
+    backgroundColor: SITE.code,
   },
   bold: {
-    fontWeight: '700',
+    fontWeight: '600',
+    color: SITE.primary,
   },
   italic: {
     fontStyle: 'italic',
   },
   example: {
-    marginTop: 14,
+    marginTop: 22,
     gap: 8,
   },
   exampleTitle: {
-    color: colors.primary,
-    fontFamily: 'monospace',
+    color: SITE.primary,
+    fontFamily: MONO,
     fontSize: 12,
-    fontWeight: '700',
   },
   sampleRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 12,
   },
   sample: {
     flexGrow: 1,
@@ -844,9 +949,9 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   sampleLabel: {
-    color: colors.textMuted,
-    fontFamily: 'monospace',
-    fontSize: 11,
+    color: SITE.muted,
+    fontFamily: MONO,
+    fontSize: 12,
   },
   explanationLine: {
     color: colors.text,
@@ -859,17 +964,16 @@ const styles = StyleSheet.create({
   },
   drawing: {
     borderWidth: 1,
-    borderColor: '#3b5bdb',
-    borderRadius: 6,
-    backgroundColor: '#1e2a5e',
-    padding: 8,
+    borderColor: SITE.border,
+    borderRadius: 4,
+    backgroundColor: SITE.card,
+    padding: 12,
     gap: 4,
   },
   drawingTitle: {
-    color: colors.textMuted,
-    fontFamily: 'monospace',
-    fontSize: 11,
-    fontWeight: '700',
+    color: SITE.muted,
+    fontFamily: MONO,
+    fontSize: 12,
   },
   drawingBars: {
     flexDirection: 'row',
@@ -898,17 +1002,16 @@ const styles = StyleSheet.create({
   },
   sampleBox: {
     borderWidth: 1,
-    borderColor: '#374151',
-    borderRadius: 6,
-    backgroundColor: colors.background,
+    borderColor: SITE.border,
+    borderRadius: 4,
+    backgroundColor: SITE.code,
   },
   sampleCode: {
-    color: colors.text,
-    fontFamily: 'monospace',
-    fontSize: 13,
+    color: SITE.text,
+    fontFamily: MONO,
+    fontSize: 14,
     lineHeight: 20,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    padding: 12,
   },
   pass: {
     color: colors.success,
