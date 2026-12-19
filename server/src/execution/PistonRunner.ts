@@ -39,6 +39,8 @@ const RUNTIMES: Record<CodeLanguage, { language: string; file: string }> = {
   python: { language: 'python', file: 'main.py' },
   go: { language: 'go', file: 'main.go' },
   cpp: { language: 'c++', file: 'main.cpp' },
+  // Pseudocode is translated to JavaScript before it gets here (see pseudocode.ts).
+  pseudocode: { language: 'javascript', file: 'main.js' },
 };
 
 /**

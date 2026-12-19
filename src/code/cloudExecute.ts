@@ -27,6 +27,8 @@ const COMPILERS: Record<CodeLanguage, readonly [string, ...string[]]> = {
   python: ['cpython-3.12.16', 'cpython-3.13.18'],
   go: ['go-1.23.12', 'go-1.24.13'],
   cpp: ['gcc-13.2.0', 'gcc-head'],
+  // Pseudocode reaches the sandbox as the JavaScript it is translated to (see pseudocode.ts).
+  pseudocode: ['nodejs-20.17.0', 'nodejs-18.20.4'],
 };
 
 /**

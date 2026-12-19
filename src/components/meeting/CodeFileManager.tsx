@@ -31,6 +31,8 @@ function sourceName(language: CodeLanguage): string {
       return 'main.go';
     case 'cpp':
       return 'main.cpp';
+    case 'pseudocode':
+      return 'main.pseudo';
   }
 }
 

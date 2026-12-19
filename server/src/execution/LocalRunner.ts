@@ -59,11 +59,15 @@ interface LanguageCommand {
 
 const nodeBin = (): string => process.execPath;
 
+const NODE_COMMAND: LanguageCommand = {
+  file: 'main.js',
+  run: () => ({ command: nodeBin(), args: ['main.js'] }),
+};
+
 const COMMANDS: Record<CodeLanguage, LanguageCommand> = {
-  javascript: {
-    file: 'main.js',
-    run: () => ({ command: nodeBin(), args: ['main.js'] }),
-  },
+  javascript: NODE_COMMAND,
+  // Pseudocode is translated to JavaScript before it gets here (see pseudocode.ts).
+  pseudocode: NODE_COMMAND,
   typescript: {
     file: 'main.ts',
     run: () => ({ command: nodeBin(), args: ['--experimental-strip-types', 'main.ts'] }),
