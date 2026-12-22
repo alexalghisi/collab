@@ -7,6 +7,7 @@ import {
   eventDurationMinutes,
   eventStartsAt,
   listGoogleEvents,
+  googleEventIdFor,
   insertGoogleEvent,
   meetingFromGoogleEvent,
   retractGoogleEvent,
@@ -259,6 +260,40 @@ describe('pushing a Collab edit back to Google', () => {
     expect(body.location).toBe(inviteLink);
     expect(body.description).toContain(`Join Collab meeting: ${inviteLink}`);
     expect(body.description).toContain(`Meeting ID: ${meeting.roomId}`);
+  });
+
+  it('asks Google for an event id derived from the meeting, so every writer names the same event', async () => {
+    const bodies: Array<{ id: string }> = [];
+    global.fetch = (async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)) as { id: string });
+      return new Response(JSON.stringify({ id: bodies[0].id }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    await insertGoogleEvent('ya29.token', meeting, inviteLink);
+    await insertGoogleEvent('ya29.token', { ...meeting, guests: ['a@b.co'] }, inviteLink);
+
+    expect(bodies[0].id).toBe(googleEventIdFor(meeting.id));
+    expect(bodies[1].id).toBe(bodies[0].id);
+    expect(bodies[0].id).toMatch(/^[a-v0-9]{5,1024}$/);
+    expect(googleEventIdFor('3F2504E0-4f89-41d3-9a0c-0305e82c3301')).toMatch(/^[a-v0-9]{5,1024}$/);
+    expect(googleEventIdFor('m2')).not.toBe(googleEventIdFor('m1'));
+  });
+
+  it('updates the existing event instead of adding a copy when Google already has it', async () => {
+    const eventId = googleEventIdFor(meeting.id);
+    const calls: { url: string; method: string }[] = [];
+    global.fetch = (async (url: string, init: RequestInit) => {
+      calls.push({ url, method: String(init.method) });
+      return init.method === 'POST'
+        ? new Response(JSON.stringify({ error: { message: 'duplicate' } }), { status: 409 })
+        : new Response(JSON.stringify({ id: eventId }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const id = await insertGoogleEvent('ya29.token', meeting, inviteLink);
+
+    expect(id).toBe(eventId);
+    expect(calls.map((call) => call.method)).toEqual(['POST', 'PATCH']);
+    expect(calls[1].url).toContain(`/events/${eventId}?`);
   });
 
   it('surfaces an expired Google session instead of silently failing', async () => {

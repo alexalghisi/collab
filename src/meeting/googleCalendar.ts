@@ -174,11 +174,24 @@ export async function listGoogleEvents(
   return { events, nextSyncToken };
 }
 
-export async function insertGoogleEvent(
-  token: string,
-  meeting: Meeting,
-  inviteLink: string,
-): Promise<string> {
+/**
+ * The Google event id of a Collab meeting, derived from the meeting's own id.
+ *
+ * A meeting can be pushed by several writers at once: the schedule form, the
+ * guest mailer, the live-sync poll, another tab or device. Because they all
+ * ask Google for the same id, Google keeps one event and answers the rest with
+ * 409, instead of every writer creating its own copy.
+ *
+ * Google accepts only base32hex characters (a-v, 0-9), which hex digits are.
+ */
+export function googleEventIdFor(meetingId: string): string {
+  const hex = Array.from(meetingId, (char) =>
+    (char.codePointAt(0) ?? 0).toString(16).padStart(2, '0'),
+  ).join('');
+  return `collab${hex}`;
+}
+
+function eventFields(meeting: Meeting, inviteLink: string): Record<string, unknown> {
   const joinUrl =
     /^https?:\/\//i.test(inviteLink) && !inviteLink.includes('localhost')
       ? inviteLink
@@ -189,29 +202,60 @@ export async function insertGoogleEvent(
   ]
     .filter(Boolean)
     .join('\n\n');
-  const response = await fetch(`${EVENTS_URL}?sendUpdates=all`, {
-    method: 'POST',
+  return {
+    summary: meeting.title,
+    description,
+    location: joinUrl,
+    start: { dateTime: new Date(meeting.startsAt).toISOString() },
+    end: { dateTime: new Date(meetingEndsAt(meeting)).toISOString() },
+    ...calendarAttendees(meeting),
+  };
+}
+
+async function writeEvent(
+  url: string,
+  method: 'POST' | 'PATCH',
+  token: string,
+  fields: Record<string, unknown>,
+): Promise<{ readonly status: number; readonly id: string | null; readonly error: string }> {
+  const response = await fetch(`${url}?sendUpdates=all`, {
+    method,
     headers: {
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({
-      summary: meeting.title,
-      description,
-      location: joinUrl,
-      start: { dateTime: new Date(meeting.startsAt).toISOString() },
-      end: { dateTime: new Date(meetingEndsAt(meeting)).toISOString() },
-      extendedProperties: { private: { collabMeetingId: meeting.id } },
-      ...calendarAttendees(meeting),
-    }),
+    body: JSON.stringify(fields),
   });
   const body = (await response.json().catch(() => ({}))) as CalendarErrorBody & {
     readonly id?: string;
   };
-  if (!response.ok || typeof body.id !== 'string') {
-    throw new Error(calendarError(response.status, body));
+  const id = response.ok && typeof body.id === 'string' ? body.id : null;
+  return { status: response.status, id, error: calendarError(response.status, body) };
+}
+
+/**
+ * Creates the Google event of a meeting, once. Calling it again for the same
+ * meeting (a second writer, a retry) brings the existing event up to date
+ * instead of adding a duplicate.
+ */
+export async function insertGoogleEvent(
+  token: string,
+  meeting: Meeting,
+  inviteLink: string,
+): Promise<string> {
+  const eventId = googleEventIdFor(meeting.id);
+  const created = await writeEvent(EVENTS_URL, 'POST', token, {
+    id: eventId,
+    ...eventFields(meeting, inviteLink),
+    extendedProperties: { private: { collabMeetingId: meeting.id } },
+  });
+  if (created.id !== null) {
+    return created.id;
   }
-  return body.id;
+  if (created.status === 409) {
+    return updateGoogleEvent(token, { ...meeting, googleEventId: eventId }, inviteLink);
+  }
+  throw new Error(created.error);
 }
 
 /**
@@ -227,41 +271,16 @@ export async function updateGoogleEvent(
   if (!meeting.googleEventId) {
     throw new Error('This meeting is not linked to a Google Calendar event.');
   }
-  const joinUrl =
-    /^https?:\/\//i.test(inviteLink) && !inviteLink.includes('localhost')
-      ? inviteLink
-      : `https://alexalghisi.github.io/collab/?room=${encodeURIComponent(meeting.roomId)}`;
-  const description = [
-    meeting.description,
-    `Join Collab meeting: ${joinUrl}\nMeeting ID: ${meeting.roomId}`,
-  ]
-    .filter(Boolean)
-    .join('\n\n');
-  const response = await fetch(
-    `${EVENTS_URL}/${encodeURIComponent(meeting.googleEventId)}?sendUpdates=all`,
-    {
-      method: 'PATCH',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        summary: meeting.title,
-        description,
-        location: joinUrl,
-        start: { dateTime: new Date(meeting.startsAt).toISOString() },
-        end: { dateTime: new Date(meetingEndsAt(meeting)).toISOString() },
-        ...calendarAttendees(meeting),
-      }),
-    },
+  const updated = await writeEvent(
+    `${EVENTS_URL}/${encodeURIComponent(meeting.googleEventId)}`,
+    'PATCH',
+    token,
+    eventFields(meeting, inviteLink),
   );
-  const body = (await response.json().catch(() => ({}))) as CalendarErrorBody & {
-    readonly id?: string;
-  };
-  if (!response.ok || typeof body.id !== 'string') {
-    throw new Error(calendarError(response.status, body));
+  if (updated.id === null) {
+    throw new Error(updated.error);
   }
-  return body.id;
+  return updated.id;
 }
 
 export async function deleteGoogleEvent(token: string, eventId: string): Promise<void> {
