@@ -16,9 +16,27 @@ export interface ScreenInk {
   readonly strokeId: string;
   readonly color: string;
   readonly width: number;
-  /** Flat x,y pairs in 0..1. */
+  /** Flat x,y pairs in 0..1. For a note, the single pair is its top-left corner. */
   readonly points: readonly number[];
+  /** Set when this is a pasted text or picture instead of a pen line. */
+  readonly note?: ScreenNote;
 }
+
+/** Text or a picture placed over a shared screen. Resent whole when it moves or changes. */
+export type ScreenNote =
+  | {
+      readonly kind: 'text';
+      readonly text: string;
+      /** Font size, as a share of the shared video's height. */
+      readonly scale: number;
+    }
+  | {
+      readonly kind: 'image';
+      /** A raster `data:` URL; nothing is ever fetched from another host. */
+      readonly src: string;
+      /** Width, as a share of the shared video's width. */
+      readonly scale: number;
+    };
 
 export type ScreenInkDraft = Omit<ScreenInk, 'peerId' | 'strokeId'> & {
   readonly strokeId?: string;
@@ -31,12 +49,44 @@ export const INK_COLORS = ['#ff3b30', '#ffcc00', '#34c759', '#0a84ff', '#ffffff'
 /** Thin, medium and thick pens. */
 export const INK_WIDTHS = [3, 6, 12] as const;
 export const MAX_ERASE_IDS = 400;
+export const MAX_NOTE_TEXT = 4000;
+/** Keeps one picture under the signaling server's 1 MB message limit. */
+export const MAX_NOTE_IMAGE = 700_000;
+export const MIN_NOTE_SCALE = { text: 0.012, image: 0.04 } as const;
+export const MAX_NOTE_SCALE = { text: 0.2, image: 1 } as const;
 
 const ID = /^[\w-]{1,64}$/;
 const COLOR = /^#[0-9a-f]{6}$/i;
 
 const unit = (v: unknown) =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0;
+
+const RASTER = /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+=*$/;
+
+export function clampNoteScale(kind: ScreenNote['kind'], scale: unknown): number {
+  const wanted = typeof scale === 'number' && Number.isFinite(scale) ? scale : 0;
+  return Math.min(MAX_NOTE_SCALE[kind], Math.max(MIN_NOTE_SCALE[kind], wanted));
+}
+
+/** Validates a pasted text or picture; returns null for anything malformed. */
+export function normalizeScreenNote(input: unknown): ScreenNote | null {
+  if (typeof input !== 'object' || input === null) {
+    return null;
+  }
+  const { kind, text, src, scale } = input as Record<string, unknown>;
+  if (kind === 'text' && typeof text === 'string' && text.trim() !== '') {
+    return { kind, text: text.slice(0, MAX_NOTE_TEXT), scale: clampNoteScale(kind, scale) };
+  }
+  if (
+    kind === 'image' &&
+    typeof src === 'string' &&
+    src.length <= MAX_NOTE_IMAGE &&
+    RASTER.test(src)
+  ) {
+    return { kind, src, scale: clampNoteScale(kind, scale) };
+  }
+  return null;
+}
 
 /** Validates a stroke from the network; returns null for anything malformed. */
 export function normalizeScreenInk(input: unknown, peerId: string): ScreenInk | null {
@@ -56,7 +106,11 @@ export function normalizeScreenInk(input: unknown, peerId: string): ScreenInk | 
   if (!Array.isArray(d.points) || d.points.length < 2) {
     return null;
   }
-  const pairs = Math.min(Math.floor(d.points.length / 2), MAX_INK_POINTS);
+  const note = d.note === undefined ? undefined : normalizeScreenNote(d.note);
+  if (note === null) {
+    return null;
+  }
+  const pairs = note ? 1 : Math.min(Math.floor(d.points.length / 2), MAX_INK_POINTS);
   const points = d.points.slice(0, pairs * 2).map(unit);
   const width = typeof d.width === 'number' && Number.isFinite(d.width) ? d.width : 4;
   return {
@@ -67,6 +121,7 @@ export function normalizeScreenInk(input: unknown, peerId: string): ScreenInk | 
     color: d.color,
     width: Math.min(16, Math.max(1, width)),
     points,
+    ...(note ? { note } : {}),
   };
 }
 
@@ -80,6 +135,14 @@ export function addInk(state: ScreenInkState, ink: ScreenInk): ScreenInkState {
     return state;
   }
   const next = new Map(state);
+  // A note that moved or changed replaces its earlier self, keeping its place in the pile.
+  if (ink.note && current.some((i) => i.note && i.strokeId === ink.strokeId)) {
+    next.set(
+      ink.targetPeerId,
+      current.map((i) => (i.note && i.strokeId === ink.strokeId ? ink : i)),
+    );
+    return next;
+  }
   next.set(ink.targetPeerId, [...current, ink].slice(-MAX_INKS_PER_SCREEN));
   return next;
 }
@@ -168,7 +231,8 @@ export function strokesNear(
 ): string[] {
   const hits = new Set<string>();
   for (const ink of inks) {
-    if (hits.has(ink.strokeId)) {
+    // Notes are boxes, not lines: the eraser takes them by touching the box itself.
+    if (ink.note || hits.has(ink.strokeId)) {
       continue;
     }
     const reach = radius + ink.width / 2;
