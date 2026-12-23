@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'"
+      content="default-src 'none'; img-src data:; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'"
     />
     <title>Collab · desen pe ecran</title>
     <style>
@@ -25,6 +25,29 @@
         inset: 0;
         width: 100%;
         height: 100%;
+      }
+      #notes {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+      }
+      #notes > * {
+        position: absolute;
+        display: block;
+      }
+      #notes .text {
+        font-weight: 600;
+        line-height: 1.3;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        width: max-content;
+        padding: 0.2em 0.4em;
+        border-radius: 6px;
+        background: rgba(17, 24, 39, 0.82);
+      }
+      body.drawing.eraser #notes > * {
+        pointer-events: auto;
+        cursor: cell;
       }
       body.drawing svg {
         cursor: crosshair;
@@ -103,6 +126,7 @@
   </head>
   <body>
     <svg id="ink"></svg>
+    <div id="notes"></div>
     <div id="bar">
       <button id="toggle" type="button">✏️ Desenează</button>
       <span id="hint"></span>
@@ -116,6 +140,7 @@
       const ERASER_RADIUS = 10;
       const host = window.inkHost;
       const svg = document.getElementById('ink');
+      const notes = document.getElementById('notes');
       const bar = document.getElementById('bar');
       const toggle = document.getElementById('toggle');
       const tools = document.getElementById('tools');
@@ -169,8 +194,35 @@
         return path;
       }
 
+      function noteBox(ink) {
+        const f = frame();
+        const { note } = ink;
+        const box = document.createElement(note.kind === 'image' ? 'img' : 'div');
+        box.style.left = `${f.dx + ink.points[0] * f.w}px`;
+        box.style.top = `${f.dy + ink.points[1] * f.h}px`;
+        if (note.kind === 'image') {
+          box.src = note.src;
+          box.style.width = `${note.scale * f.w}px`;
+        } else {
+          box.className = 'text';
+          box.textContent = note.text;
+          box.style.color = ink.color;
+          box.style.fontSize = `${note.scale * f.h}px`;
+          box.style.maxWidth = `${(1 - ink.points[0]) * f.w}px`;
+        }
+        box.addEventListener('pointerdown', () => {
+          inks = inks.filter((other) => other.strokeId !== ink.strokeId);
+          render();
+          host.erase([ink.strokeId]);
+        });
+        return box;
+      }
+
       function render() {
-        svg.replaceChildren(...inks.map((ink) => line(ink.points, ink.color, ink.width)));
+        svg.replaceChildren(
+          ...inks.filter((ink) => !ink.note).map((ink) => line(ink.points, ink.color, ink.width)),
+        );
+        notes.replaceChildren(...inks.filter((ink) => ink.note).map(noteBox));
         if (pending && pending.length >= 2) {
           livePath = line(pending, color, width);
           svg.appendChild(livePath);
@@ -197,7 +249,7 @@
         const hits = new Set();
         for (const ink of inks) {
           const id = ink.strokeId || ink.id;
-          if (hits.has(id)) continue;
+          if (ink.note || hits.has(id)) continue;
           const p = ink.points;
           for (let i = 0; i + 1 < p.length; i += 2) {
             const ax = f.dx + p[i] * f.w;

@@ -80,4 +80,30 @@ describe('drawing over a shared screen', () => {
       },
     ]);
   });
+
+  it('relays a pasted text and a large picture whole', async () => {
+    const sharer = await server.join('a', 'Ada', roomId);
+    const viewer = await server.join('b', 'Linus', roomId);
+    const seen: ScreenInk[] = [];
+    sharer.channel.on('screen:ink', (ink) => seen.push(ink));
+    const mark = {
+      peerId: '',
+      targetPeerId: sharer.joined.selfPeerId,
+      color: '#ff3b30',
+      width: 3,
+      points: [0.2, 0.3],
+    };
+    const text = { kind: 'text', text: 'int main()', scale: 0.04 } as const;
+    const image = {
+      kind: 'image',
+      src: `data:image/png;base64,${'A'.repeat(690_000)}`,
+      scale: 0.4,
+    } as const;
+
+    viewer.channel.emit('screen:ink', { ...mark, id: 'n1', strokeId: 's1', note: text });
+    viewer.channel.emit('screen:ink', { ...mark, id: 'n2', strokeId: 's2', note: image });
+    await settle();
+
+    expect(seen.map((ink) => ink.note)).toEqual([text, image]);
+  });
 });
