@@ -349,6 +349,7 @@ export function MeetingScreen({ session, roomId, displayName, onInvite }: Meetin
     onClear: () => session.clearScreenInk(targetPeerId),
     // With the desktop overlay the sharer already sees the marks over their real screen.
     popout: !(desktopOverlay && targetPeerId === session.selfPeerId),
+    autoFloat: targetPeerId === session.selfPeerId,
   });
 
   const remoteTile = (participant: Participant, fill: boolean): ReactNode => (

@@ -16,7 +16,10 @@ import {
   type Rect,
   type ScreenInk,
   type ScreenInkDraft,
+  type ScreenNote,
 } from '../screenInk/screenInk';
+import { imageFrom, readNoteImage } from '../screenInk/noteImage';
+import { ScreenNotes, noteTextStyle } from './ScreenNotes';
 
 export interface ScreenInkOverlayProps {
   /** The video showing the shared screen; marks are laid over the part it paints. */
@@ -28,6 +31,8 @@ export interface ScreenInkOverlayProps {
   onClear: () => void;
   /** Offer the floating always-on-top window. Off inside that window itself. */
   popout?: boolean;
+  /** Our own share: open the floating window by itself when we leave for another tab. */
+  autoFloat?: boolean;
 }
 
 /** How far from the pointer the eraser reaches, in pixels. */
@@ -125,7 +130,36 @@ function useVideoRect(video: HTMLVideoElement | null): Rect {
   return rect;
 }
 
-type Tool = 'pen' | 'eraser';
+type Tool = 'pen' | 'eraser' | 'text' | 'move';
+
+/** A text being typed onto the screen, new or reopened for editing. */
+interface TextDraft {
+  readonly x: number;
+  readonly y: number;
+  readonly value: string;
+  readonly scale: number;
+  readonly color: string;
+  readonly strokeId?: string;
+}
+
+const CURSORS: Record<Tool, string> = {
+  pen: 'crosshair',
+  eraser: 'cell',
+  text: 'text',
+  move: 'default',
+};
+
+const TEXT_SCALE = 0.035;
+/** Pictures land at most this wide and tall, as a share of the shared screen. */
+const IMAGE_REACH = 0.4;
+
+function isTyping(target: EventTarget | null): boolean {
+  const element = target as HTMLElement | null;
+  return (
+    typeof element?.closest === 'function' &&
+    element.closest('input, textarea, select, [contenteditable="true"], .monaco-editor') !== null
+  );
+}
 
 interface PictureInPictureHost {
   requestWindow(options?: { width?: number; height?: number }): Promise<Window>;
@@ -155,6 +189,7 @@ export function ScreenInkOverlay({
   onErase,
   onClear,
   popout = true,
+  autoFloat = false,
 }: ScreenInkOverlayProps) {
   const rect = useVideoRect(video);
   const [drawing, setDrawing] = useState(false);
@@ -166,6 +201,12 @@ export function ScreenInkOverlay({
   const strokeId = useRef<string>('');
   const erasing = useRef(false);
   const [floating, setFloating] = useState<Window | null>(null);
+  const [draft, setDraft] = useState<TextDraft | null>(null);
+  const committed = useRef<TextDraft | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  /** Where the pointer last was over the shared screen; pasted things land there. */
+  const pointer = useRef<{ x: number; y: number } | null>(null);
+  const picker = useRef<HTMLInputElement | null>(null);
 
   const pointAt = useCallback(
     (event: PointerEvent<SVGSVGElement>): [number, number] => {
@@ -192,6 +233,112 @@ export function ScreenInkOverlay({
     [inks, onErase, rect],
   );
 
+  const putNote = useCallback(
+    (
+      note: ScreenNote,
+      points: number[],
+      options: { strokeId?: string | undefined; color?: string } = {},
+    ) =>
+      onDraw({
+        targetPeerId,
+        strokeId: options.strokeId ?? newId(),
+        color: options.color ?? color,
+        width: INK_WIDTHS[0],
+        points,
+        note,
+      }),
+    [color, onDraw, targetPeerId],
+  );
+
+  const putImage = useCallback(
+    async (file: Blob) => {
+      const at = pointer.current;
+      const image = await readNoteImage(file);
+      if (!image) {
+        setProblem('Imaginea nu a putut fi citită.');
+        return;
+      }
+      setProblem(null);
+      const natural = image.width / Math.max(1, rect.width);
+      const tallest =
+        (IMAGE_REACH * rect.height * image.width) / image.height / Math.max(1, rect.width);
+      const scale = Math.min(IMAGE_REACH, tallest, natural);
+      const spot = at ? toUnit(rect, at.x, at.y) : [0.3, 0.3];
+      putNote({ kind: 'image', src: image.src, scale }, [
+        Math.min(spot[0] ?? 0, 1 - scale),
+        Math.min(spot[1] ?? 0, 1 - IMAGE_REACH),
+      ]);
+      setTool('move');
+      setDrawing(true);
+    },
+    [putNote, rect],
+  );
+
+  // Ctrl+V works while drawing, or simply with the pointer over the shared screen.
+  useEffect(() => {
+    if (!video) {
+      return;
+    }
+    const view = video.ownerDocument.defaultView ?? window;
+    const onMove = (event: globalThis.PointerEvent) => {
+      const box = video.getBoundingClientRect();
+      const x = event.clientX - box.left;
+      const y = event.clientY - box.top;
+      const inside = x >= 0 && y >= 0 && x <= box.width && y <= box.height;
+      pointer.current = inside ? { x, y } : null;
+    };
+    const onPaste = (event: ClipboardEvent) => {
+      if (isTyping(event.target) || (!drawing && !pointer.current)) {
+        return;
+      }
+      const image = imageFrom(event.clipboardData);
+      const text = event.clipboardData?.getData('text/plain').trim() ?? '';
+      if (!image && text === '') {
+        return;
+      }
+      event.preventDefault();
+      // The whiteboard listens too; this paste was meant for the shared screen.
+      event.stopImmediatePropagation();
+      if (image) {
+        void putImage(image);
+        return;
+      }
+      const at = pointer.current;
+      putNote(
+        { kind: 'text', text, scale: TEXT_SCALE },
+        at ? toUnit(rect, at.x, at.y) : [0.3, 0.3],
+      );
+      setTool('move');
+      setDrawing(true);
+    };
+    view.addEventListener('pointermove', onMove, true);
+    view.addEventListener('paste', onPaste, true);
+    return () => {
+      view.removeEventListener('pointermove', onMove, true);
+      view.removeEventListener('paste', onPaste, true);
+    };
+  }, [video, drawing, putImage, putNote, rect]);
+
+  const commitDraft = () => {
+    if (!draft || committed.current === draft) {
+      return;
+    }
+    // Enter closes the field, and closing it blurs it: one text, not two.
+    committed.current = draft;
+    setDraft(null);
+    const text = draft.value.trimEnd();
+    if (text.trim() === '') {
+      if (draft.strokeId) {
+        onErase([draft.strokeId]);
+      }
+      return;
+    }
+    putNote({ kind: 'text', text, scale: draft.scale }, [draft.x, draft.y], {
+      strokeId: draft.strokeId,
+      color: draft.color,
+    });
+  };
+
   const flush = useCallback(
     (final: boolean) => {
       const points = pending.current;
@@ -215,6 +362,16 @@ export function ScreenInkOverlay({
       return;
     }
     event.preventDefault();
+    // Leaves the chat or the editor, so Ctrl+V lands here; also finishes a text being typed.
+    (event.currentTarget.ownerDocument.activeElement as HTMLElement | null)?.blur();
+    if (tool === 'move') {
+      return;
+    }
+    if (tool === 'text') {
+      const [x, y] = pointAt(event);
+      setDraft({ x, y, value: '', scale: TEXT_SCALE, color });
+      return;
+    }
     event.currentTarget.setPointerCapture?.(event.pointerId);
     if (tool === 'eraser') {
       erasing.current = true;
@@ -248,7 +405,7 @@ export function ScreenInkOverlay({
 
   const canFloat = popout && !drawing && pictureInPicture() !== null && video !== null;
 
-  const openFloating = async () => {
+  const openFloating = useCallback(async () => {
     const host = pictureInPicture();
     if (!host || floating) {
       floating?.focus();
@@ -263,7 +420,23 @@ export function ScreenInkOverlay({
     } catch {
       setFloating(null);
     }
-  };
+  }, [floating]);
+
+  // A web page cannot paint over other tabs, so when the sharer leaves for one, Chrome is
+  // asked to bring the marks along in the always-on-top window. No click needed.
+  useEffect(() => {
+    const media = typeof navigator === 'undefined' ? undefined : navigator.mediaSession;
+    if (!autoFloat || !popout || !media || !pictureInPicture()) {
+      return;
+    }
+    const action = 'enterpictureinpicture' as MediaSessionAction;
+    try {
+      media.setActionHandler(action, () => void openFloating());
+    } catch {
+      return; // This browser has the window but not the automatic opening.
+    }
+    return () => media.setActionHandler(action, null);
+  }, [autoFloat, openFloating, popout]);
 
   // The floating window belongs to this share: it closes when the share ends.
   useEffect(() => () => floating?.close(), [floating]);
@@ -273,6 +446,8 @@ export function ScreenInkOverlay({
     setDrawing(true);
   };
 
+  const lines = inks.filter((ink) => !ink.note);
+
   return (
     <>
       <svg
@@ -280,17 +455,19 @@ export function ScreenInkOverlay({
         style={{
           ...layer,
           pointerEvents: drawing ? 'auto' : 'none',
-          cursor: drawing ? (tool === 'eraser' ? 'cell' : 'crosshair') : 'default',
+          cursor: drawing ? CURSORS[tool] : 'default',
           touchAction: drawing ? 'none' : 'auto',
           width: '100%',
           height: '100%',
         }}
         onPointerDown={onPointerDown}
+        // Otherwise the click takes the focus straight back from the text field it opened.
+        onMouseDown={(event) => drawing && event.preventDefault()}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
       >
-        {inks.map((ink) => (
+        {lines.map((ink) => (
           <path
             key={ink.id}
             data-ink={ink.id}
@@ -314,6 +491,63 @@ export function ScreenInkOverlay({
           />
         )}
       </svg>
+      <ScreenNotes
+        rect={rect}
+        inks={draft?.strokeId ? inks.filter((ink) => ink.strokeId !== draft.strokeId) : inks}
+        mode={!drawing || tool === 'pen' ? 'idle' : tool === 'eraser' ? 'erase' : 'move'}
+        onChange={(ink, change) =>
+          putNote(change.note, change.points, { strokeId: ink.strokeId, color: ink.color })
+        }
+        onEdit={(ink) => {
+          if (ink.note?.kind === 'text') {
+            setDraft({
+              x: ink.points[0] ?? 0,
+              y: ink.points[1] ?? 0,
+              value: ink.note.text,
+              scale: ink.note.scale,
+              color: ink.color,
+              strokeId: ink.strokeId,
+            });
+          }
+        }}
+        onErase={onErase}
+      />
+      {draft && (
+        <textarea
+          // A new spot is a new field, so it takes the focus again.
+          key={`${draft.x}:${draft.y}`}
+          autoFocus
+          aria-label="Text to put on screen"
+          placeholder="Scrie aici…"
+          value={draft.value}
+          rows={Math.max(1, draft.value.split('\n').length)}
+          cols={Math.max(12, ...draft.value.split('\n').map((row) => row.length + 2))}
+          onChange={(event) => setDraft({ ...draft, value: event.target.value })}
+          onBlur={commitDraft}
+          onKeyDown={(event) => {
+            event.stopPropagation();
+            if (event.key === 'Escape' || (event.key === 'Enter' && !event.shiftKey)) {
+              event.preventDefault();
+              commitDraft();
+            }
+          }}
+          style={{
+            ...noteTextStyle,
+            position: 'absolute',
+            left: rect.x + draft.x * rect.width,
+            top: rect.y + draft.y * rect.height,
+            maxWidth: (1 - draft.x) * rect.width,
+            fontSize: draft.scale * rect.height,
+            color: draft.color,
+            zIndex: 6,
+            margin: 0,
+            border: 'none',
+            outline: '2px solid #0a84ff',
+            resize: 'none',
+            overflow: 'hidden',
+          }}
+        />
+      )}
       <div style={toolbar}>
         <button
           type="button"
@@ -388,6 +622,54 @@ export function ScreenInkOverlay({
             >
               🩹
             </button>
+            <button
+              type="button"
+              aria-label="Text"
+              title="Text: apasă pe ecran și scrie, sau lipește cu Ctrl+V"
+              aria-pressed={tool === 'text'}
+              onClick={() => choose('text')}
+              style={{ ...button, background: tool === 'text' ? '#0a84ff' : button.background }}
+            >
+              T
+            </button>
+            <button
+              type="button"
+              aria-label="Add picture"
+              title="Imagine: alege un fișier, sau lipește cu Ctrl+V"
+              onClick={() => picker.current?.click()}
+              style={button}
+            >
+              🖼️
+            </button>
+            <button
+              type="button"
+              aria-label="Move text and pictures"
+              title="Mută și redimensionează textul și imaginile"
+              aria-pressed={tool === 'move'}
+              onClick={() => choose('move')}
+              style={{ ...button, background: tool === 'move' ? '#0a84ff' : button.background }}
+            >
+              ✋
+            </button>
+            <input
+              ref={picker}
+              type="file"
+              accept="image/*"
+              aria-label="Picture file"
+              hidden
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                if (file) {
+                  void putImage(file);
+                }
+              }}
+            />
+            {problem && (
+              <span role="alert" style={{ color: '#fff', font: button.font }}>
+                {problem}
+              </span>
+            )}
           </>
         )}
         {inks.length > 0 && (
@@ -434,7 +716,7 @@ export function ScreenInkOverlay({
 function FloatingInk({
   source,
   ...ink
-}: Omit<ScreenInkOverlayProps, 'video' | 'popout'> & { source: HTMLVideoElement }) {
+}: Omit<ScreenInkOverlayProps, 'video' | 'popout' | 'autoFloat'> & { source: HTMLVideoElement }) {
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
   useEffect(() => {
     if (!video) {
