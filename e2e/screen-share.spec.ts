@@ -202,3 +202,109 @@ test('a viewer draws over the shared screen and the presenter sees it live', asy
   await host.getByRole('button', { name: 'Stop share', exact: true }).click();
   await expect(guest.locator('[data-testid^="screen-ink-"]')).toHaveCount(0);
 });
+
+test('a viewer pastes text and a picture onto the shared screen and moves them', async ({
+  browser,
+}) => {
+  const host = await signedIn(browser, 'Host');
+  await host.goto('/');
+  await host.getByText('New meeting').first().click();
+  await host.waitForURL(/room=/);
+  const roomId = new URL(host.url()).searchParams.get('room') ?? '';
+  const guest = await signedIn(browser, 'Guest');
+  await guest.goto('/');
+  await guest.getByPlaceholder('Meeting ID from an invite').fill(roomId);
+  await guest.getByRole('button', { name: 'Join', exact: true }).click();
+  await expect(guest.getByLabel('Expand Host')).toBeVisible();
+  await host.getByRole('button', { name: 'Share screen', exact: true }).click();
+  await expect.poll(async () => (await largestVideo(guest)).width).toBeGreaterThan(900);
+
+  const layer = guest.locator('[data-testid^="screen-ink-"]').first();
+  const box = await layer.boundingBox();
+  if (!box) {
+    throw new Error('no ink layer');
+  }
+  const at = (x: number, y: number): [number, number] => [
+    box.x + box.width * x,
+    box.y + box.height * y,
+  ];
+  const paste = (kind: 'text' | 'image') =>
+    guest.evaluate(async (what) => {
+      const data = new DataTransfer();
+      if (what === 'text') {
+        data.setData('text/plain', 'if (n == 0) return 0;\nreturn 1;');
+      } else {
+        const canvas = document.createElement('canvas');
+        canvas.width = 2400;
+        canvas.height = 1200;
+        const paint = canvas.getContext('2d');
+        for (let i = 0; paint && i < 4000; i++) {
+          paint.fillStyle = `hsl(${(i * 37) % 360} 80% 50%)`;
+          paint.fillRect((i * 71) % 2400, (i * 53) % 1200, 60, 40);
+        }
+        const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done));
+        data.items.add(new File([blob as Blob], 'shot.png', { type: 'image/png' }));
+      }
+      (document.activeElement ?? document.body).dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+      );
+    }, kind);
+
+  // Pasting needs no button first: the pointer over the shared screen is enough.
+  await guest.mouse.move(...at(0.2, 0.6));
+  await paste('text');
+  const hostText = host.getByLabel('Text on screen');
+  await expect(hostText).toHaveText('if (n == 0) return 0;\nreturn 1;');
+
+  await guest.mouse.move(...at(0.55, 0.2));
+  await paste('image');
+  const hostPicture = host.getByLabel('Picture on screen');
+  await expect(hostPicture.locator('img')).toBeVisible();
+
+  // Dragging and resizing on one side shows on the other.
+  const noteBefore = await hostPicture.boundingBox();
+  const picture = await guest.getByLabel('Picture on screen').boundingBox();
+  if (!noteBefore || !picture) {
+    throw new Error('no picture');
+  }
+  await guest.mouse.move(picture.x + 40, picture.y + 40);
+  await guest.mouse.down();
+  await guest.mouse.move(picture.x - 60, picture.y + 90, { steps: 5 });
+  await guest.mouse.up();
+  await expect
+    .poll(async () => (await hostPicture.boundingBox())?.x ?? Infinity)
+    .toBeLessThan(noteBefore.x - 1);
+  const grip = await guest.getByLabel('Picture on screen').getByLabel('Resize').boundingBox();
+  if (!grip) {
+    throw new Error('no resize grip');
+  }
+  await guest.mouse.move(grip.x + 9, grip.y + 9);
+  await guest.mouse.down();
+  await guest.mouse.move(grip.x - 120, grip.y - 40, { steps: 5 });
+  await guest.mouse.up();
+  await expect
+    .poll(async () => (await hostPicture.boundingBox())?.width ?? Infinity)
+    .toBeLessThan(noteBefore.width - 1);
+  await expect(hostPicture).toHaveCount(1);
+
+  // Typing straight onto the screen: two clicks, two texts, nothing lost in between.
+  await guest.getByRole('button', { name: 'Text', exact: true }).click();
+  await guest.mouse.click(...at(0.1, 0.25));
+  await guest.keyboard.type('primul');
+  await guest.mouse.click(...at(0.1, 0.4));
+  await guest.keyboard.type('al doilea');
+  await guest.keyboard.press('Enter');
+  await expect(hostText).toHaveCount(3);
+  await expect(host.getByText('primul', { exact: true })).toBeVisible();
+  await expect(host.getByText('al doilea', { exact: true })).toBeVisible();
+
+  // The eraser takes a whole note; the pen still draws where a note is not.
+  await guest.getByRole('button', { name: 'Eraser' }).click();
+  await guest.getByText('primul', { exact: true }).click();
+  await expect(hostText).toHaveCount(2);
+
+  await guest.screenshot({ path: 'test-results/screen-notes.png' });
+  await guest.getByRole('button', { name: 'Clear drawings' }).click();
+  await expect(hostText).toHaveCount(0);
+  await expect(hostPicture).toHaveCount(0);
+});
